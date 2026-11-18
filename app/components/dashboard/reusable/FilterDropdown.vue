@@ -14,7 +14,8 @@ const props = withDefaults(
     placeholder?: string
     disabled?: boolean
     compact?: boolean
-    tone?: 'default' | 'emerald' | 'sky' | 'dark'
+    tone?: 'default' | 'emerald' | 'sky' | 'orange' | 'dark'
+    ariaLabel?: string
   }>(),
   {
     placeholder: 'Pilih...',
@@ -86,12 +87,15 @@ onUnmounted(() => {
     <!-- Trigger Button -->
     <button
       type="button"
+      :aria-label="ariaLabel"
       :disabled="disabled"
       class="flex w-full items-center justify-between gap-2 text-left transition-all focus:outline-none disabled:cursor-not-allowed shadow-2xs"
       :class="[
         compact ? 'h-8 px-2.5 text-xs rounded-lg' : 'h-9 px-3.5 text-xs font-bold rounded-xl',
         tone === 'dark'
           ? 'border border-emerald-800/60 bg-[#012714] text-[#E4C568] hover:border-emerald-700/80 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40 disabled:bg-emerald-950/40 disabled:text-emerald-700'
+          : tone === 'orange'
+            ? 'border border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50/50 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer'
           : tone === 'sky'
             ? 'border border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50/50 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer'
             : 'border border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50/50 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer'
@@ -117,6 +121,8 @@ onUnmounted(() => {
           isOpen ? 'rotate-180' : '',
           tone === 'dark'
             ? (isOpen ? 'text-amber-300' : 'text-[#E4C568]/70')
+            : tone === 'orange'
+              ? (isOpen ? 'text-orange-600' : 'text-slate-400')
             : tone === 'sky'
               ? (isOpen ? 'text-sky-600' : 'text-slate-400')
               : (isOpen ? 'text-emerald-600' : 'text-slate-400')
@@ -153,6 +159,8 @@ onUnmounted(() => {
           opt.value === modelValue
             ? (tone === 'dark'
                 ? 'active-option active-dark bg-emerald-900/60 font-bold text-amber-300'
+                : tone === 'orange'
+                  ? 'active-option active-orange bg-orange-50 font-bold text-orange-900'
                 : tone === 'sky'
                   ? 'active-option active-sky bg-sky-50 font-bold text-sky-900'
                   : 'active-option active-emerald bg-emerald-50 font-bold text-emerald-800')
@@ -174,6 +182,8 @@ onUnmounted(() => {
             opt.value === modelValue
               ? (tone === 'dark'
                   ? 'border-2 border-amber-400 bg-amber-400'
+                  : tone === 'orange'
+                    ? 'border-2 border-orange-600 bg-orange-600'
                   : tone === 'sky'
                     ? 'border-2 border-sky-600 bg-sky-600'
                     : 'border-2 border-emerald-600 bg-emerald-600')
@@ -215,6 +225,10 @@ onUnmounted(() => {
 
 .radio-option.active-sky::before {
   background-color: #0284c7;
+}
+
+.radio-option.active-orange::before {
+  background-color: #ea580c;
 }
 
 .radio-option.active-emerald::before {

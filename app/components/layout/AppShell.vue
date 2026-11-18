@@ -18,18 +18,19 @@ function closeNavigation() {
     class="app-canvas min-h-screen text-slate-900 transition-colors duration-200"
     :class="{
       'app-home-canvas': route.path === '/',
+      'app-finance-canvas': route.path === '/finance',
       'app-onfarm-canvas': route.path.startsWith('/investment/on-farm'),
-      'app-dashboard-canvas': route.path !== '/' && !route.path.startsWith('/investment/on-farm'),
+      'app-dashboard-canvas': route.path !== '/' && route.path !== '/finance' && !route.path.startsWith('/investment/on-farm'),
     }"
   >
     <AppSidebar :mobile-open="navigationOpen" @close="closeNavigation" />
 
     <div
-      class="min-h-screen flex flex-col transition-all duration-200"
+      class="min-h-screen min-w-0 flex flex-col transition-all duration-200"
       :class="isCollapsed ? 'lg:pl-20' : 'lg:pl-72'"
     >
       <AppHeader class="shrink-0" @toggle-navigation="navigationOpen = true" />
-      <main :class="route.path === '/' ? 'w-full flex-1 flex flex-col min-h-0' : 'mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8'">
+      <main class="app-content-width mx-auto min-w-0" :class="route.path === '/' ? 'flex flex-1 flex-col min-h-0' : 'py-6 lg:py-8'">
         <slot />
       </main>
     </div>
@@ -47,5 +48,9 @@ function closeNavigation() {
 
 .app-onfarm-canvas {
   background: #F4FAFF
+}
+
+.app-finance-canvas {
+  background: #f9e9e3;
 }
 </style>

@@ -1,9 +1,206 @@
 <script setup lang="ts">
-import UnderDevelopment from '../../components/shared/UnderDevelopment.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { HugeiconsIcon } from '@hugeicons/vue'
+import { RefreshIcon, Wallet01Icon } from '@hugeicons/core-free-icons'
+import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
+import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
+import FilterGlobal, { type FilterField, type FilterChip } from '~/components/dashboard/reusable/FilterGlobal.vue'
+import FinanceSectionNavigation from '~/components/dashboard/finance/FinanceSectionNavigation.vue'
+import FinanceSummary from '~/components/dashboard/finance/FinanceSummary.vue'
+import FinanceCashCost from '~/components/dashboard/finance/FinanceCashCost.vue'
+import FinanceProfitLoss from '~/components/dashboard/finance/FinanceProfitLoss.vue'
+import { DEFAULT_FINANCE_FILTERS, FINANCE_COMMODITIES, FINANCE_MONTHS, useFinanceDashboard, type FinanceFilters, type FinanceSection } from '~/composables/useFinanceDashboard'
+import type { FinanceSummaryData } from '../../../shared/api/finance.ts'
 
 useHead({ title: 'Finance | DFARM' })
+
+const activeSection = ref<FinanceSection>('summary')
+const appliedFilters = ref<FinanceFilters>({ ...DEFAULT_FINANCE_FILTERS })
+const selectedFilters = ref<FinanceFilters>({ ...DEFAULT_FINANCE_FILTERS })
+const initialLoading = ref(true)
+const refreshing = ref(false)
+let loadRequestId = 0
+
+const {
+  summary,
+  marqueeEstates,
+  marqueeError,
+  cashCost,
+  sunburstCashCost,
+  sunburstCostError,
+  loadingSection,
+  summaryError,
+  cashCostError,
+  fetchMarquee,
+  fetchSunburstCashCost,
+  refreshDashboard,
+} = useFinanceDashboard(selectedFilters)
+
+const activeSource = computed(() => activeSection.value === 'cash-cost'
+  ? cashCost.value?.data.source
+  : summary.value?.data.source)
+const activeError = computed(() => activeSection.value === 'cash-cost' ? cashCostError.value : summaryError.value)
+const lastEstateOptions = ref<FinanceSummaryData['estateOptions']>([])
+const lastAvailableMonths = ref<number[]>([])
+const estateOptions = computed(() => summary.value?.data.payload.estateOptions ?? lastEstateOptions.value)
+const availableMonths = computed(() => summary.value?.meta.reportingPeriod.completeness.availableMonths ?? lastAvailableMonths.value)
+const financeFilterFields = computed<FilterField[]>(() => [
+  { id: 'period', kind: 'dropdown', label: 'Periode Cut-off', value: String(selectedFilters.value.period), options: FINANCE_MONTHS.map((label, index) => ({ value: String(index + 1), label: `Bulan ${index + 1} (${label})`, disabled: availableMonths.value.length > 0 && !availableMonths.value.includes(index + 1) })) },
+  { id: 'basis', kind: 'dropdown', label: 'Basis Periode', value: selectedFilters.value.basis, options: [{ value: 'cumulative', label: 'YTD / Kumulatif' }, { value: 'monthly', label: 'Bulanan' }] },
+  { id: 'commodity', kind: 'dropdown', label: 'Komoditas', value: selectedFilters.value.commodity, options: FINANCE_COMMODITIES },
+  { id: 'estate', kind: 'dropdown', label: 'Kebun', value: selectedFilters.value.estate, disabled: !estateOptions.value.length, options: [{ value: 'all', label: 'Semua Kebun' }, ...estateOptions.value.filter((option) => selectedFilters.value.commodity === 'all' || option.commodities.includes(selectedFilters.value.commodity)).map((option) => ({ value: option.estateCode, label: option.estateName }))] },
+])
+const financeFilterChips = computed<FilterChip[]>(() => [
+  ...(selectedFilters.value.commodity !== 'all' ? [{ id: 'commodity', label: 'Komoditas', value: FINANCE_COMMODITIES.find((option) => option.value === selectedFilters.value.commodity)?.label ?? selectedFilters.value.commodity }] : []),
+  ...(selectedFilters.value.estate !== 'all' ? [{ id: 'estate', label: 'Kebun', value: estateOptions.value.find((option) => option.estateCode === selectedFilters.value.estate)?.estateName ?? selectedFilters.value.estate }] : []),
+  ...(selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period || selectedFilters.value.basis !== DEFAULT_FINANCE_FILTERS.basis ? [{ id: 'period', label: 'Periode', value: `${selectedFilters.value.basis === 'cumulative' ? 'YTD' : 'Bulanan'} · ${FINANCE_MONTHS[selectedFilters.value.period - 1]}` }] : []),
+])
+const hasFinanceFilters = computed(() => selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period || selectedFilters.value.basis !== DEFAULT_FINANCE_FILTERS.basis || selectedFilters.value.commodity !== 'all' || selectedFilters.value.estate !== 'all')
+const filterStatus = computed(() => {
+  const current = `${appliedFilters.value.basis === 'cumulative' ? 'Cut-off: s/d' : 'Periode:'} ${FINANCE_MONTHS[appliedFilters.value.period - 1]} 2026 · ${appliedFilters.value.basis === 'cumulative' ? 'YTD' : 'Bulanan'}`
+  if (refreshing.value && summary.value) return `${current} · Menampilkan data sebelumnya; memperbarui filter…`
+  if (activeError.value && summary.value) return `${current} · Pembaruan gagal; data sebelumnya ditampilkan`
+  return current
+})
+function changeFinanceFilter(id: string, value: string) {
+  const next = { ...selectedFilters.value }
+  if (id === 'period') next.period = Number(value)
+  else if (id === 'basis') next.basis = value as FinanceFilters['basis']
+  else if (id === 'commodity') {
+    next.commodity = value as FinanceFilters['commodity']
+    if (next.estate !== 'all' && !estateOptions.value.some((option) => option.estateCode === next.estate && (value === 'all' || option.commodities.some((commodity) => commodity === next.commodity)))) next.estate = 'all'
+  } else if (id === 'estate') next.estate = value
+  updateFilters(next)
+}
+function removeFinanceChip(id: string) {
+  if (id === 'period') updateFilters({ ...selectedFilters.value, period: DEFAULT_FINANCE_FILTERS.period, basis: DEFAULT_FINANCE_FILTERS.basis })
+  else changeFinanceFilter(id, 'all')
+}
+watch(summary, (response) => {
+  if (response) {
+    lastEstateOptions.value = response.data.payload.estateOptions
+    lastAvailableMonths.value = response.meta.reportingPeriod.completeness.availableMonths
+  }
+})
+
+async function loadSummaryData() {
+  const requestId = ++loadRequestId
+  refreshing.value = true
+  try {
+    const summaryLoaded = await refreshDashboard()
+    if (requestId !== loadRequestId) return
+    if (summaryLoaded) {
+      appliedFilters.value = { ...selectedFilters.value }
+      void fetchMarquee()
+      if (selectedFilters.value.basis === 'monthly') void fetchSunburstCashCost()
+    }
+  } finally {
+    if (requestId === loadRequestId) { initialLoading.value = false; refreshing.value = false }
+  }
+}
+
+function updateFilters(next: FinanceFilters) {
+  if (Object.keys(next).every((key) => next[key as keyof FinanceFilters] === selectedFilters.value[key as keyof FinanceFilters])) return
+  selectedFilters.value = { ...next }
+  void loadSummaryData()
+}
+
+function resetFilters() {
+  updateFilters({ ...DEFAULT_FINANCE_FILTERS })
+}
+
+function setSection(section: FinanceSection) {
+  activeSection.value = section
+}
+
+watch(activeSection, (section) => {
+  if (section === 'summary' && !summary.value && !refreshing.value) void loadSummaryData()
+  if (section === 'cash-cost' && !cashCost.value && !refreshing.value) void loadSummaryData()
+})
+
+onMounted(() => {
+  void loadSummaryData()
+})
 </script>
 
 <template>
-  <UnderDevelopment title="Finance" description="The finance monitoring workspace is planned for a future DFARM milestone. No financial data or calculations are available in this phase." />
+  <div class="finance-page min-w-0 space-y-7 pb-16">
+    <HeaderGlobal
+      :breadcrumbs="[{ label: 'Finance', to: '/finance', icon: Wallet01Icon }, { label: activeSection === 'summary' ? 'Summary' : activeSection === 'cash-cost' ? 'Cash Cost' : 'Profit & Loss' }]"
+      :title="`Finance ${activeSection === 'summary' ? 'Summary' : activeSection === 'cash-cost' ? 'Cash Cost' : 'Profit & Loss'}`"
+      source-link="/data-source" source-link-label="Pusat Data Source" source-name="sheets"
+      source-detail="Spreadsheets Eva Laba Rugi + LM 13"
+      :source-tone="activeError ? 'error' : refreshing || initialLoading ? 'warning' : activeSource?.connectionStatus === 'available' ? 'success' : 'neutral'"
+      :source-loading="refreshing || initialLoading" :updated-at="summary?.meta.generatedAt || cashCost?.meta.generatedAt" tone="orange" />
+    <DataLoadingState v-if="initialLoading" title="Memuat Finance Dashboard" description="Mengambil data Finance dari Google Sheets." badge-text="Finance API · Memuat data..." palette="warm" />
+    <div v-else class="space-y-5">
+    <FilterGlobal :fields="financeFilterFields" :chips="financeFilterChips" :show-reset="hasFinanceFilters" :columns="4" tone="orange" aria-label="Filter Parameter Finance"
+      :status-text="filterStatus" :status-tone="refreshing || activeError ? 'warning' : 'default'"
+      @change="changeFinanceFilter" @remove-chip="removeFinanceChip" @reset="resetFilters" />
+    <FinanceSectionNavigation :model-value="activeSection" @update:model-value="setSection" />
+
+    <div class="relative" :aria-busy="refreshing">
+    <div>
+    <div v-if="activeSection === 'summary'">
+      <FinanceSummary
+        v-if="summary?.data.payload"
+        :data="summary.data.payload"
+        :marquee-estates="marqueeEstates"
+        :marquee-error="marqueeError"
+        :meta="summary.meta.reportingPeriod"
+        :cost-data="cashCost?.data.payload"
+        :sunburst-cost-data="appliedFilters.basis === 'cumulative' ? cashCost?.data.payload : sunburstCashCost?.data.payload"
+        :sunburst-cost-error="sunburstCostError"
+      />
+      <DataLoadingState
+        v-else-if="refreshing || loadingSection === 'summary'"
+        title="Memuat Finance Summary"
+        description="Frontend sedang mengambil data dari endpoint Summary Finance dan Google Sheets server-side."
+        badge-text="Finance API · Memuat data..."
+        palette="warm"
+      />
+      <DataLoadingState
+        v-else
+        status="error"
+        title="Finance Summary gagal dimuat"
+        :description="summaryError?.message || 'Response Summary belum tersedia dari backend.'"
+        badge-text="Finance API · Gagal terhubung"
+        palette="warm"
+        :show-retry="Boolean(summaryError?.retryable)"
+        @retry="loadSummaryData"
+      />
+    </div>
+
+    <div v-else-if="activeSection === 'cash-cost'">
+      <FinanceCashCost v-if="cashCost?.data.payload" :data="cashCost.data.payload" />
+      <DataLoadingState
+        v-else-if="refreshing || loadingSection === 'cash-cost'"
+        title="Memuat Finance Cash Cost"
+        description="Frontend sedang mengambil data Cash Cost dari endpoint Finance dan Google Sheets server-side."
+        badge-text="Finance API · Memuat data..."
+        palette="warm"
+      />
+      <DataLoadingState
+        v-else
+        status="error"
+        title="Finance Cash Cost gagal dimuat"
+        :description="cashCostError?.message || 'Response Cash Cost belum tersedia dari backend.'"
+        badge-text="Finance API · Gagal terhubung"
+        palette="warm"
+        :show-retry="Boolean(cashCostError?.retryable)"
+        @retry="loadSummaryData"
+      />
+    </div>
+
+    <FinanceProfitLoss v-else />
+    </div>
+    </div>
+
+    <p class="flex items-center justify-center gap-1.5 pb-3 text-center text-[10px] text-slate-400"><HugeiconsIcon :icon="RefreshIcon" :size="12" :stroke-width="2.2" /> Data ditampilkan dari response Finance API; unavailable tidak dikonversi menjadi nol.</p>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.finance-page { --finance-accent: #FF6900; --finance-accent-hover: #d95900; }
+</style>

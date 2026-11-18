@@ -13,8 +13,14 @@ import {
 } from "../app/data/development/productionStore.ts";
 import type { ProductionRecord } from "../app/data/production/types.ts";
 
-const WORKBOOK_2026_PATH = "D:/Mghub PTPN/DB/Produksi Per Tahun Tanam 2026.xlsx";
-const WORKBOOK_2025_PATH = "D:/Mghub PTPN/DB/Produksi Per Tahun Tanam 2025.xlsx";
+const WORKBOOK_2026_PATH = [
+  "D:/Mghub PTPN/DB/DashDataDev/Produksi Per Tahun Tanam 2026.xlsx",
+  "D:/Mghub PTPN/DB/Produksi Per Tahun Tanam 2026.xlsx",
+].find((p) => fs.existsSync(p)) || "D:/Mghub PTPN/DB/DashDataDev/Produksi Per Tahun Tanam 2026.xlsx";
+const WORKBOOK_2025_PATH = [
+  "D:/Mghub PTPN/DB/DashDataDev/Produksi Per Tahun Tanam 2025.xlsx",
+  "D:/Mghub PTPN/DB/Produksi Per Tahun Tanam 2025.xlsx",
+].find((p) => fs.existsSync(p)) || "D:/Mghub PTPN/DB/DashDataDev/Produksi Per Tahun Tanam 2025.xlsx";
 
 function getBuffer(filePath: string): ArrayBuffer {
   const buf = fs.readFileSync(filePath);

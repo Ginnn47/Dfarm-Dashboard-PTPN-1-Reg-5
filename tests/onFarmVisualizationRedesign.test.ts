@@ -10,7 +10,7 @@ test('Visualization Redesign 1: Required component files exist and are populated
     'app/components/dashboard/onfarm/OnFarmMonthlyAbsorptionChart.vue',
     'app/components/dashboard/onfarm/OnFarmEstateBarChart.vue',
     'app/components/dashboard/onfarm/OnFarmCommodityAnalyticsCard.vue',
-    'app/components/dashboard/onfarm/OnFarmKpiCards.vue',
+    'app/components/dashboard/reusable/MetricCardGrid.vue',
     'app/components/dashboard/reusable/ViewLevelToggle.vue',
   ]
 
@@ -96,14 +96,14 @@ test('Visualization Redesign 6: Dashboard Layer 1 layout sequence and phaseBreak
   const indexPath = path.resolve(process.cwd(), 'app/pages/investment/on-farm/index.vue')
   const content = fs.readFileSync(indexPath, 'utf8')
 
-  const kpiIdx = content.indexOf('<OnFarmKpiCards')
+  const kpiIdx = content.indexOf('<MetricCardGrid')
   const leadIdx = content.indexOf('<OnFarmMonthlyLeadBarChart')
   const scurveIdx = content.indexOf('<OnFarmScurveChart')
   const absIdx = content.indexOf('<OnFarmMonthlyAbsorptionChart')
   const estateIdx = content.indexOf('<OnFarmEstateBarChart')
   const commodityIdx = content.indexOf('<OnFarmCommodityAnalyticsCard')
 
-  assert.ok(kpiIdx > 0, 'OnFarmKpiCards must be in template')
+  assert.ok(kpiIdx > 0, 'MetricCardGrid must be in template')
   assert.ok(leadIdx > kpiIdx, 'OnFarmMonthlyLeadBarChart must follow KPI cards')
   assert.ok(scurveIdx > leadIdx, 'OnFarmScurveChart must follow monthly lead chart')
   assert.ok(absIdx > leadIdx, 'OnFarmMonthlyAbsorptionChart must be beside Kurva S')

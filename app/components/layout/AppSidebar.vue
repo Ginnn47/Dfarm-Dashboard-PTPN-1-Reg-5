@@ -8,7 +8,6 @@ import {
   SoilMoistureFieldIcon,
   WarehouseIcon,
   Archive01Icon,
-  Settings05Icon,
   CheckmarkCircle02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/vue'
@@ -67,7 +66,7 @@ const navigation: Array<{
           { label: 'Lead Measure Karet', to: '/production/lead-measure-karet' }
         ]
       },
-      { label: 'Finance', to: '/finance', icon: Wallet01Icon, status: 'planned' },
+      { label: 'Finance', to: '/finance', icon: Wallet01Icon },
       { label: 'Investment On Farm', to: '/investment/on-farm', icon: SoilMoistureFieldIcon },
       { label: 'Investment Off Farm', to: '/investment/off-farm', icon: WarehouseIcon, status: 'planned' }
     ]
@@ -75,8 +74,7 @@ const navigation: Array<{
   {
     label: 'Data Source',
     items: [
-      { label: 'Data Source', to: '/data-source', icon: Archive01Icon },
-      { label: 'KPI Management', to: '/kpi-management', icon: Settings05Icon }
+      { label: 'Data Source', to: '/data-source', icon: Archive01Icon }
     ]
   }
 ]
@@ -268,7 +266,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                   ? 'size-12 mx-auto justify-center rounded-2xl'
                   : 'min-h-11 justify-between px-3.5 py-2.5 rounded-xl',
                 isActive(item.to) || (item.children && isGroupActive(item)) || (isDesktopCollapsed && activeFlyoutItem?.label === item.label)
-                  ? 'bg-[#eaf2fd] text-sky-700 shadow-2xs'
+                  ? (item.label === 'Finance' ? 'bg-orange-50 text-orange-700 shadow-2xs' : 'bg-[#eaf2fd] text-sky-700 shadow-2xs')
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               ]"
               :title="item.label + (item.status === 'planned' ? ' (Soon)' : '')"
@@ -278,8 +276,9 @@ watch(isDesktopCollapsed, (collapsed) => {
               <!-- Active Left Indicator Bar -->
               <span
                 v-if="isActive(item.to) || (item.children && isGroupActive(item))"
-                class="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full bg-sky-600 transition-all"
+                class="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full transition-all"
                 :class="isDesktopCollapsed ? 'h-7 w-1' : 'h-6 w-1'"
+                :style="{ backgroundColor: item.label === 'Finance' ? '#ff8a00' : '#0284c7' }"
                 aria-hidden="true"
               />
 
@@ -307,7 +306,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                   :class="[
                     isDesktopCollapsed ? 'size-[25px]' : 'size-[22px]',
                     isActive(item.to) || (item.children && isGroupActive(item)) || (isDesktopCollapsed && activeFlyoutItem?.label === item.label)
-                      ? 'text-sky-600'
+                      ? (item.label === 'Finance' ? 'text-orange-500' : 'text-sky-600')
                       : 'text-slate-500 group-hover:text-slate-700 group-hover:scale-105'
                   ]"
                 />
@@ -318,7 +317,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                   v-if="!isDesktopCollapsed"
                   class="truncate text-[13.5px] tracking-tight leading-none transition-colors"
                   :class="isActive(item.to) || (item.children && isGroupActive(item))
-                    ? 'font-semibold text-sky-800'
+                    ? (item.label === 'Finance' ? 'font-semibold text-orange-700' : 'font-semibold text-sky-800')
                     : 'font-medium text-slate-700 group-hover:text-slate-900'"
                 >
                   {{ item.label }}

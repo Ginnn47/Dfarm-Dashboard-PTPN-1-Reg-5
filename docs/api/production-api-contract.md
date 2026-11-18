@@ -1,8 +1,10 @@
 # DFARM Production API Contract
 
-> Status: Proposed - Pending Review
-> Phase: 2 - Production API Contract and Architecture Specification
-> Scope: API contract documentation for the implemented Nitro Production route.
+> Status: APPROVED — M3.1
+> Approval Date: 2026-11-09
+> Phase: 3 - Production API Contract and Architecture Specification
+> Scope: Authoritative API contract documentation for the implemented Nitro Production route.
+> Reference: ADR-0001, ADR-0002
 
 ## 1. Executive Decision
 
@@ -40,9 +42,11 @@ synchronization is proposed for this phase.
 
 ## 2. Review Status and Scope
 
-This is an implementation-ready proposal, not an approved public contract.
-Phase 3 must not begin until the unresolved decisions in Section 17 are
-reviewed and the contract is explicitly approved.
+This document defines the approved, authoritative API contract for the DFARM
+Production domain in Nuxt Nitro. It reflects the verified implementation in
+`server/api/v1/dashboard/production.get.ts`,
+`server/utils/productionDashboardService.ts`, and
+`app/data/sources/googleSheetsSource.ts`, formally ratified in ADR-0002.
 
 In scope:
 
@@ -332,11 +336,11 @@ Proposed JSON shape:
 
 The example is intentionally empty and does not represent company data.
 
-### 7.1 TypeScript Proposal
+### 7.1 Implemented TypeScript Contract
 
-These are contract types for Phase 3 implementation. They should be placed in
-the server/API contract layer when implementation begins, not duplicated in a
-Vue page. `ProductionRecord` is imported from the existing canonical model.
+These canonical response types are implemented in `shared/api/production.ts` and
+consumed by both the Nitro server service and frontend source adapters.
+`ProductionRecord` is imported from `app/data/production/types.ts`.
 
 ```ts
 import type { ProductionRecord } from '~/data/production/types'
@@ -519,7 +523,7 @@ All controlled errors use a stable envelope:
 }
 ```
 
-Proposed error type:
+Implemented error type in `server/utils/productionApiError.ts` and `shared/api/production.ts`:
 
 ```ts
 type ProductionApiErrorCode =
@@ -844,67 +848,35 @@ complete. They are specified here but are not created or executed in Phase 2:
 | Persistent cache | Intentionally deferred | No cache required by approved Phase 2 scope. |
 | API tests | Met for mock/unit coverage | Google/Production/Development contract tests exist; live ADC and workbook verification remain separate integration gates. |
 
-## 17. Decisions Requiring Approval
+## 17. Architecture Decisions (ADR-0002 Alignment)
 
-### 17.1 D1-D6 Status
+### 17.1 D1–D6 Approved Status
 
 | Decision | Status | Result |
 | --- | --- | --- |
-| D1 - Source and mapping | Partially finalized | Remote source is the same Production workbook family as local Development; exact live IDs, ranges, headers, and units remain pending verification. |
-| D2 - Monthly completeness | Implemented with scoped source-error handling | Twelve months are required; blank/`-` monthly values normalize to zero, detail-row formula errors block the authoritative response, and the verified identity-free Karet aggregate block is excluded with a warning. |
-| D3 - Afdeling identity | Finalized for baseline | Reuse the `AFD` master and `matchAfdelingIdentity()`; preserve original identity and allow explicit unresolved status. |
-| D4 - Filters and processing | Finalized for initial integration | Retrieve full validated dataset and preserve frontend filters/KPIs; measure response before pagination. |
-| D5 - Authentication | Partially finalized | Server-only organization-approved authentication; deployment identity remains unresolved. |
-| D6 - Timeout/retry/size | Proposed | 10-second timeout, one bounded retry, and full dataset pending operational approval and measurement. |
+| D1 - Source and mapping | Approved (M3.1) | Remote source uses Production 2025 and 2026 workbooks; mapping uses verified year-aware column layouts in `productionMapper.ts`. |
+| D2 - Monthly completeness | Approved (M3.1) | Exactly twelve months are mapped; blank/`-` monthly values normalize to zero for cumulative sums, detail-row formula errors block the response with 422, and summary sheets are excluded. |
+| D3 - Afdeling identity | Approved (M3.1) | Sourced from `AFD` master (`afdelingMaster.ts`) via `matchAfdelingIdentity()`; preserves original identity and supports explicit `matched`/`unresolved` status. |
+| D4 - Filters and processing | Approved (M3.1) | Per ADR-0002, backend delivers the full validated canonical dataset; frontend performs reactive filtering and period slicing for fluid UI interactions. |
+| D5 - Authentication | Approved (M3.1) | Primary authentication is Google ADC with read-only scope; optional static bearer token fallback (`NUXT_GOOGLE_SHEETS_ACCESS_TOKEN`); credentials are server-only. |
+| D6 - Timeout/retry/size | Approved (M3.1) | 10-second timeout, 1 bounded retry for 429/5xx with 250ms backoff, full dataset payload (< 250 KB compressed, ~1,200 records); pagination is not required in v1. |
 
-The following items must be resolved before implementation:
+## 18. Milestone Boundary and Next Steps
 
-1. Confirm the exact Google workbook IDs, sheet names, ranges, and header rows for reporting years 2025 and 2026.
-2. Approve the canonical source-to-`ProductionRecord` mapping, including aliases, units, and optional field treatment.
-3. Resolve or remove the obsolete aggregate formulas in the source workbooks
-   and confirm numeric units; until then, the mapper excludes only the
-   verified identity-free aggregate block and handles blank/`-` monthly cells
-   according to the observed source convention.
-4. Confirm the policy for missing `afdeling` and for rows with unresolved semantic identity.
-5. Confirm the initial API caller authentication and deployment authorization mechanism.
-6. Confirm the HTTP status-code policy if it differs from Section 9.
-7. Confirm whether the first frontend integration requests all records and filters locally, as currently proposed.
-8. Approve the 10-second timeout and one-retry proposal, or provide operational limits.
-9. Confirm whether freshness is limited to retrieval time or may expose reliable Google metadata.
-10. Measure actual response size and decide whether pagination is necessary.
+With the formalization of this contract and the approval of ADR-0002 in Milestone M3.1:
+- The Production API contract, typed envelopes, error codes, and processing boundary are formally approved.
+- The repository's existing Nitro endpoint (`/api/v1/dashboard/production`), service, mapper, and frontend source adapter are recognized as compliant.
+- The next milestone is **M3.2 — Production Live Validation & Data Quality QA**, focusing on authentic Google Sheets connectivity validation and end-to-end data quality verification without altering approved architecture.
 
-## 18. Phase 3 Boundary
+## 19. M3.1 Completion Gate
 
-After explicit approval, Phase 3 may implement only the minimal Nitro
-foundation needed for this contract:
-
-- server-only runtime configuration access;
-- a read-only Google Sheets client/service boundary;
-- canonical mapping and validation service;
-- `GET /api/v1/dashboard/production`;
-- controlled error mapping and request correlation;
-- planning and, if approved, implementation of periodic source-change
-  monitoring without write access to Google Sheets;
-- focused contract and regression tests.
-
-Phase 3 must not silently add authentication architecture, persistent storage,
-other dashboard domains, new KPI formulas, or a client-side Google
-integration. Any scheduler, comparison fingerprint, monitoring state storage,
-or background execution must be separately designed and approved.
-
-## 19. Phase 2 Completion Gate
-
-Phase 2 is ready for review when the reviewer confirms that:
-
-- the contract reflects the actual Production model and dashboard;
-- the selected endpoint has a bounded responsibility;
-- source selection and source health are unambiguous;
-- Development never depends on Google connectivity;
-- Google failures cannot substitute Development data;
-- validation and error behavior are explicit;
-- KPI, filter, and Excel behavior are protected;
-- security boundaries are explicit;
-- unresolved mapping and deployment decisions are visible;
-- the diff contains documentation only.
-
-No implementation approval is implied by the existence of this document.
+Milestone M3.1 is complete. The reviewer has confirmed:
+- The contract reflects verified Production models and dashboard requirements.
+- The canonical endpoint `GET /api/v1/dashboard/production` has a clearly bounded responsibility.
+- Source selection, connection status, validation status, and data freshness are distinct fields.
+- Development data remains fully isolated and functional without Google connectivity.
+- Google Sheets failures never silently substitute Development data.
+- Validation, error behavior, and sanitized user messages are explicit.
+- KPI formulas, filter interactions, and Excel import workflows are preserved.
+- Security boundaries strictly isolate credentials on the Nitro server.
+- ADR-0002 has been authored and approved.

@@ -375,7 +375,7 @@ const heroFeatures = [
       <section
         v-else
         key="gallery-mode"
-        class="w-full flex-1 bg-white px-4 sm:px-8 lg:px-12 py-6 sm:py-8 space-y-7 max-w-7xl mx-auto"
+        class="w-full flex-1 bg-white py-6 sm:py-8 space-y-7"
       >
         <!-- Top Compact Banner with bg2.png on the Right -->
         <div class="rounded-2xl border border-slate-200/80 bg-white shadow-xs overflow-hidden flex flex-col lg:flex-row transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">

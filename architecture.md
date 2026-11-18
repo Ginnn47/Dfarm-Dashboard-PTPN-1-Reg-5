@@ -531,6 +531,10 @@ The exact KPI definitions must be confirmed against real business requirements a
 
 Do not hardcode example KPI values from the Stitch mockup as production values.
 
+### Production v1 Interactive Processing Boundary (ADR-0002)
+
+Per ADR-0002, the initial Production integration delivers the complete validated canonical dataset (`ProductionRecord[]`) to the client. Deterministic pure domain calculation functions (defined in `app/data/production/types.ts`) are executed reactively on the client to provide instantaneous response across multiple filter dimensions (reporting year, commodity, estate, afdeling, planting year, and month range) without network latency. Presentational Vue components must never independently define business calculations; they must consume these centralized domain functions. If authoritative KPI summaries are later required by external systems or non-Vue clients, backend calculation endpoints will be introduced.
+
 ---
 
 # 14. API Contract
@@ -621,16 +625,9 @@ Potential examples:
 
 Do not put all API data into Pinia by default.
 
-## TanStack Query
+## Server/API State Management
 
-Use TanStack Query for server/API state:
-
-- fetched dashboard data
-- cache
-- loading
-- error
-- refetch
-- stale state
+For Production v1 (per ADR-0002), server state is managed through the native Nuxt `$fetch` client integrated with the domain source abstraction (`googleSheetsSource.ts`) and Vue reactivity. This lightweight approach provides in-flight request deduplication (`activeRequest`), loading state, and error handling without external dependencies. TanStack Query remains documented and reserved for future phases if complex multi-resource caching or background synchronization is required.
 
 ---
 
@@ -971,23 +968,36 @@ remain stable as Nitro server implementation details evolve.
 
 ## Phase 2 — Frontend Foundation
 
-### M2.1
-Environment verification
+### M2.1 Environment verification
+Initial Node.js, Nuxt 4, Vue 3, TypeScript, and dependency verification.
 
-### M2.2
-UI design and design system
+### M2.2 UI design and design system
+Establishment of `design.md`, Ocean Earthy Glow color system, typography hierarchy, and UI component standards.
 
-### M2.2.1
-Architecture and coding-agent rules
+### M2.2.1 Architecture and coding-agent rules
+Establishment of `architecture.md`, `AGENTS.md`, system boundaries, backend independence principles, and validation contracts.
 
-### M2.3
-Application shell
+### M2.2.2 Development readiness audit (Completed)
+- **Repository Readiness**: Audited repository structure, layout foundations, and existing component implementations prior to formalizing the application shell.
+- **Existing Shell Components**: Identified working implementations of `AppShell.vue`, `AppHeader.vue`, `AppSidebar.vue`, `useSidebar.ts`, and `default.vue`.
+- **Baseline Test Verification**: 84 automated tests passed (0 failed) across domain units, mappers, and integration suites at audit time.
+- **Technical Prerequisites**: Confirmed no blocking technical prerequisites or unresolved dependencies.
+- **Proceeding Approval**: Approved M2.3 to proceed as *Application Shell Formalization* (hardening and refining the existing shell) rather than a greenfield shell implementation.
 
-### M2.4
-Routing
+### M2.3 Application shell formalization (In Progress / Next)
+Formalization and quality hardening of the existing Application Shell:
+- Inspect and refine existing Application Shell components (`AppShell`, `AppHeader`, `AppSidebar`).
+- Validate layout canvas consistency across distinct route modes (Homepage canvas, Dashboard canvas, On-Farm canvas).
+- Harden sidebar navigation structure, active state indicators, collapsed flyout popups, and keyboard/ARIA accessibility.
+- Refine header behavior, glassmorphic styling, desktop collapse toggling, and mobile drawer interaction.
+- Audit responsive behavior across desktop, tablet (< 1024px), and mobile viewports.
+- Perform integration and regression testing to ensure shell stability across all implemented and planned routes.
 
-### M2.5
-Reusable component architecture
+### M2.4 Routing
+Formal route structure, navigation guards, and dynamic page metadata alignment.
+
+### M2.5 Reusable component architecture
+Standardized reusable cards, KPI widgets, chart containers, filter bars, and data tables.
 
 ## Phase 3 — Dashboard UI
 
@@ -1008,18 +1018,18 @@ The existing Phases 1-4 above describe the established environment and
 frontend foundation work. The following integration phases replace the former
 Django-specific backend roadmap and are Production-first.
 
-## Integration Phase 1 — Architecture & Documentation Alignment
+## Integration Phase 1 — Architecture & Documentation Alignment (Completed)
 
 - align architecture, agent instructions, and design references
-- record the approved Nitro direction in an ADR
+- record the approved Nitro direction in an ADR (`docs/adr/0001-nuxt-nitro-backend.md`)
 
-## Integration Phase 2 — Production API Contract & ADR Review
+## Integration Phase 2 — Production API Contract & ADR Review (Completed — M3.1)
 
-- approve the Production response contract
+- approve the Production response contract (`docs/api/production-api-contract.md`)
 - record API errors, freshness, and validation states
-- approve the architecture decision record
+- approve the architecture decision record (`docs/adr/0002-production-api-contract.md`)
 
-## Integration Phase 3 — Minimal Nuxt Nitro Backend Foundation
+## Integration Phase 3 — Minimal Nuxt Nitro Backend Foundation (In Progress — M3.2)
 
 - establish server-only service boundaries
 - add the minimal Production API route surface
@@ -1206,7 +1216,7 @@ Core Architecture Rules:
 The Investment On Farm domain monitors capital expenditure for plantation core crops (Tanaman Pokok 2026), consolidating SAP CO/PS actual ledger transactions (`ZESTHLE152`) against budget targets (`RKAP 2026`) with project mapping and reconciliation from `Rekap`.
 
 The implementation resides at `app/pages/investment/on-farm/index.vue` and employs a **Two-Section Single-Page Architecture** adhering strictly to the user-mandated **"Section"** terminology:
-- `Section 1`: Ringkasan Eksekutif (`OnFarmKpiCards.vue`, `OnFarmMonthlyLeadBarChart.vue` [Realisasi SAP dibandingkan Rencana Anggaran], `OnFarmScurveChart.vue` [Perkembangan Belanja Kumulatif], `OnFarmMonthlyAbsorptionChart.vue` [Serapan Anggaran per Bulan], `OnFarmEstateBarChart.vue` [Perbandingan Realisasi antar Kebun with 5 sorting modes], `OnFarmCommodityAnalyticsCard.vue` [Distribusi Belanja menurut Komoditas / Fase Tanam with Center-total Donut, ViewLevelToggle switch, and interactive inline expandable drawer]).
+- `Section 1`: Ringkasan Eksekutif (shared `MetricCardGrid.vue` with On-Farm metric definitions supplied by the page, `OnFarmMonthlyLeadBarChart.vue` [Realisasi SAP dibandingkan Rencana Anggaran], `OnFarmScurveChart.vue` [Perkembangan Belanja Kumulatif], `OnFarmMonthlyAbsorptionChart.vue` [Serapan Anggaran per Bulan], `OnFarmEstateBarChart.vue` [Perbandingan Realisasi antar Kebun with 5 sorting modes], `OnFarmCommodityAnalyticsCard.vue` [Distribusi Belanja menurut Komoditas / Fase Tanam with Center-total Donut, ViewLevelToggle switch, and interactive inline expandable drawer]).
 - `Section 2`: Eksplorasi Proyek & Aktivitas (`OnFarmActivitySection.vue` [2-Line smooth horizontal scrollable Activity Chips with hidden scrollbar; Project WBS and Cost Element tables with downward inline drawer expansion], `OnFarmReconciliationBanner.vue`).
 - Presentation Drawer: `OnFarmProjectDrawer.vue` (Downward inline expandable card embedded directly beneath the project table row with 4-card metric grid matching `OnFarmCommodityAnalyticsCard.vue`, Tab 1: Struktur WBS & Aktivitas, and Tab 2: Embedded searchable & paginated Jurnal Transaksi).
 - Section Navigation Controller: `OnFarmLayerNavigation.vue` (Pill-shaped segmented toggle switch with `AiSearchLinesIcon` [General Summary] and `ZoomInAreaIcon` [Detail Section], animated sliding light-blue active pill, and keyboard navigation; Layer 3 retired from main navigation).

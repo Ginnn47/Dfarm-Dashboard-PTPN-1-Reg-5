@@ -50,10 +50,7 @@ export function formatOnFarmErrorResponse(error: unknown, id: string): OnFarmDas
     ? error
     : new ProductionApiError('INTERNAL_ERROR', 'Terjadi kesalahan internal pada layanan Investment On-Farm.', { statusCode: 500 })
 
-  const rawCause = apiError.cause instanceof Error ? apiError.cause.message : (apiError.cause ? String(apiError.cause) : '')
-  if (rawCause) {
-    console.error(`[OnFarm API Error] Code: ${apiError.code}, Cause: ${rawCause}`)
-  }
+  console.error(`[OnFarm API Error] Code: ${apiError.code}`)
 
   return {
     apiVersion: 'v1',

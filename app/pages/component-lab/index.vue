@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useProductionDashboard, type ProductionDashboardFilters } from '~/composables/useProductionDashboard'
+import FilterGlobal, { type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
+import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
+import MetricCard, { type MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
 
 useHead({ title: 'Component Lab | DFARM' })
 
@@ -38,6 +41,26 @@ const stateOptions = [
   { value: 'unavailable', label: 'Unavailable' },
   { value: 'populated', label: 'Populated' },
 ] as const
+const labMetricItems = computed<MetricCardItem[]>(() => [
+  { id: 'actual', label: 'Total Produksi', icon: 'trend', value: kpis.value.totalActual, trend: rkapDifferencePercent.value, trendLabel: 'vs RKAP', status: kpis.value.variance != null && kpis.value.variance >= 0 ? 'positive' : 'negative', context: 'Realisasi agregat fixture' },
+  { id: 'rkap', label: 'RKAP', icon: 'target', value: kpis.value.totalRkap, status: 'neutral', context: 'Rencana dari blok RKAP' },
+  { id: 'achievement', label: 'Achievement', icon: 'achievement', value: kpis.value.achievement == null ? null : `${kpis.value.achievement.toFixed(1)}%`, empty: kpis.value.achievement == null, status: (kpis.value.achievement || 0) >= 100 ? 'positive' : 'warning', context: 'Realisasi / RKAP' },
+  { id: 'variance', label: 'Variance', icon: 'variance', value: kpis.value.variance, empty: kpis.value.variance == null, status: (kpis.value.variance || 0) >= 0 ? 'positive' : 'negative', context: 'Realisasi - RKAP' },
+  { id: 'productivity', label: 'Produktivitas (Protas)', icon: 'sprout', value: kpis.value.productivity, empty: kpis.value.productivity == null, status: 'neutral', context: 'Rasio realisasi / luas; satuan sumber tidak tercantum' },
+])
+const labFilterFields = computed<FilterField[]>(() => [
+  { id: 'tahun', kind: 'dropdown', label: 'Tahun', value: filters.value.tahun, options: [{ value: '', label: 'Semua Tahun' }, { value: '2025', label: '2025 (konteks nama workbook)' }] },
+  { id: 'range', kind: 'range', label: 'Rentang Analisis', preset: filters.value.rentangPreset || 'ytd', startMonth: Number(filters.value.bulanAwal || 1), endMonth: Number(filters.value.bulanAkhir || 12), maxMonth: 12 },
+  { id: 'komoditas', kind: 'dropdown', label: 'Komoditas', value: filters.value.komoditas, options: [{ value: '', label: 'Semua Komoditas' }, ...commodityOptions.value] },
+  { id: 'kebun', kind: 'dropdown', label: 'Kebun', value: filters.value.kebun, options: [{ value: '', label: 'Semua Kebun' }, ...estateOptions.value] },
+  { id: 'afdeling', kind: 'dropdown', label: 'Afdeling', value: filters.value.afdeling, options: [{ value: '', label: 'Semua Afdeling' }, ...afdelingOptions.value] },
+  { id: 'tahunTanam', kind: 'dropdown', label: 'Tahun Tanam', value: filters.value.tahunTanam, options: [{ value: '', label: 'Semua TT' }, ...plantingYearOptions.value] },
+])
+function changeLabFilter(id: string, value: string) { filters.value = { ...filters.value, [id]: value } }
+function changeLabRange(_id: string, value: { preset: ProductionDashboardFilters['rentangPreset']; startMonth: number; endMonth: number }) {
+  filters.value = { ...filters.value, bulan: '', rentangPreset: value.preset, bulanAwal: String(value.startMonth), bulanAkhir: String(value.endMonth) }
+}
+function resetLabFilters() { filters.value = { tahun: '', bulan: '', komoditas: '', kebun: '', afdeling: '', tahunTanam: '', rentangPreset: 'ytd', bulanAwal: '1', bulanAkhir: '12' } }
 </script>
 
 <template>
@@ -66,19 +89,13 @@ const stateOptions = [
         <div><p class="text-sm font-semibold text-sky-700">01 / METRICS</p><h2 class="text-xl font-bold text-slate-900">Production context</h2></div>
         <p class="text-xs text-slate-500">{{ filteredRecords.length.toLocaleString('id-ID') }} detail records</p>
       </div>
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <DashboardReusableMetricCard label="Total Produksi" icon="trend" :value="kpis.totalActual" :trend="rkapDifferencePercent" trend-label="vs RKAP" :status="kpis.variance != null && kpis.variance >= 0 ? 'positive' : 'negative'" context="Realisasi agregat fixture" />
-        <DashboardReusableMetricCard label="RKAP" icon="target" :value="kpis.totalRkap" status="neutral" context="Rencana dari blok RKAP" />
-        <DashboardReusableMetricCard label="Achievement" icon="achievement" :value="kpis.achievement == null ? null : `${kpis.achievement.toFixed(1)}%`" :empty="kpis.achievement == null" :status="(kpis.achievement || 0) >= 100 ? 'positive' : 'warning'" context="Realisasi / RKAP" />
-        <DashboardReusableMetricCard label="Variance" icon="variance" :value="kpis.variance" :empty="kpis.variance == null" :status="(kpis.variance || 0) >= 0 ? 'positive' : 'negative'" context="Realisasi - RKAP" />
-        <DashboardReusableMetricCard label="Produktivitas (Protas)" icon="sprout" :value="kpis.productivity" :empty="kpis.productivity == null" status="neutral" context="Rasio realisasi / luas; satuan sumber tidak tercantum" />
-      </div>
+      <MetricCardGrid :items="labMetricItems" aria-label="Component Lab KPI" />
     </section>
 
     <!-- SECTION 2: FILTERS -->
     <section>
       <div class="mb-4"><p class="text-sm font-semibold text-sky-700">02 / FILTERS</p><h2 class="text-xl font-bold text-slate-900">Local fixture filters</h2></div>
-      <DashboardProdProductionFilterBar v-model="filters" :tahun-options="[{ value: '2025', label: '2025 (konteks nama workbook)' }]" :komoditas-options="commodityOptions" :kebun-options="estateOptions" :afdeling-options="afdelingOptions" :tahun-tanam-options="plantingYearOptions" show-tahun-tanam />
+      <FilterGlobal :fields="labFilterFields" :show-reset="true" @change="changeLabFilter" @range-change="changeLabRange" @reset="resetLabFilters" />
     </section>
 
     <!-- SECTION 3: CHARTS -->
@@ -146,7 +163,7 @@ const stateOptions = [
       </div>
       <div class="grid gap-4 lg:grid-cols-2">
         <DashboardReusableChartCard title="Chart state" :state="demoState"><div class="flex h-48 items-center justify-center text-sm text-slate-500">Populated chart content</div></DashboardReusableChartCard>
-        <DashboardReusableMetricCard label="Metric state" :loading="demoState === 'loading'" :empty="demoState === 'empty' || demoState === 'unavailable'" :value="demoState === 'populated' ? 42500 : null" unit="kg" :status="demoState === 'error' ? 'negative' : 'neutral'" context="Controlled QA example" />
+        <MetricCard label="Metric state" :loading="demoState === 'loading'" :empty="demoState === 'empty' || demoState === 'unavailable'" :value="demoState === 'populated' ? 42500 : null" unit="kg" :status="demoState === 'error' ? 'negative' : 'neutral'" context="Controlled QA example" />
       </div>
     </section>
   </div>

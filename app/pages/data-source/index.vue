@@ -503,7 +503,7 @@ function handleSelectSource(sourceId: 'development' | 'google-sheets') {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl space-y-8 pb-16">
+  <div class="min-w-0 space-y-8 pb-16">
     <!-- 1. PAGE HEADER -->
     <header class="overflow-hidden rounded-2xl border border-[#E5EBE8] bg-white p-5 shadow-xs sm:p-6">
       <div class="flex flex-wrap items-start justify-between gap-6">

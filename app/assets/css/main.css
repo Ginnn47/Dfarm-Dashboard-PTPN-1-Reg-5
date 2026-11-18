@@ -10,3 +10,17 @@
   --dfarm-outline: #e2e8f0;
   --dfarm-heading: #0f172a;
 }
+
+/* Shared dashboard width, measured within the space left by the sidebar. */
+.app-content-width {
+  width: calc(100% - 2rem);
+  max-width: 120rem;
+}
+
+@media (min-width: 40rem) {
+  .app-content-width { width: calc(100% - 3rem); }
+}
+
+@media (min-width: 64rem) {
+  .app-content-width { width: min(calc(100% - 2rem), max(84%, 75rem)); }
+}

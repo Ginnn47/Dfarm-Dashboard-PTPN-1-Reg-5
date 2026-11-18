@@ -10,12 +10,10 @@ import LeadMeasureEstateBarChart from '~/components/dashboard/leadmeasure/LeadMe
 import LeadMeasureDetailTable from '~/components/dashboard/leadmeasure/LeadMeasureDetailTable.vue'
 import LeadMeasureEstateDetailSection from '~/components/dashboard/leadmeasure/LeadMeasureEstateDetailSection.vue'
 import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
+import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import {
   AlertCircleIcon,
   SoilMoistureFieldIcon,
-  Database01Icon,
-  ArrowUpRight01Icon,
-  File01Icon,
   ArrowLeft01Icon,
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
@@ -186,60 +184,16 @@ useDashboardEntranceAnimation(pageContainer, {
 
 <template>
   <main ref="pageContainer" class="space-y-6 pb-12">
-    <!-- Header Section -->
-    <header data-animate-section class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <!-- Breadcrumbs -->
-        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs font-semibold text-slate-400 mb-1.5">
-          <NuxtLink to="/production" class="text-sky-600 hover:text-sky-700 transition-colors flex items-center gap-1 font-bold">
-            <HugeiconsIcon :icon="SoilMoistureFieldIcon" :size="14" />
-            <span>Production</span>
-          </NuxtLink>
-          <span class="text-slate-300">/</span>
-          <span class="text-sky-600 font-bold">Lead Measure Karet</span>
-        </nav>
-
-        <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-950">
-          Lead Measure Karet
-        </h1>
-        <p class="mt-1 text-xs sm:text-sm text-slate-500 max-w-3xl leading-relaxed">
-          Monitoring 4 metrik efektivitas penyadapan karet (Produksi, HKD Sadap, Per Tapper, DRC) per kebun Regional 5.
-        </p>
-      </div>
-
-      <!-- Active Source Information & Link to Data Source -->
-      <div class="flex flex-col items-start sm:items-end justify-center gap-2 sm:gap-2.5 shrink-0">
-        <NuxtLink
-          to="/data-source?tab=lead-measure"
-          class="inline-flex items-center gap-2 rounded-xl border border-sky-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-sky-600 hover:bg-sky-50 transition-colors shadow-2xs"
-          title="Kelola Data Source"
-        >
-          <HugeiconsIcon :icon="Database01Icon" :size="14" class="text-sky-600" />
-          <span>Kelola Data Source</span>
-          <HugeiconsIcon :icon="ArrowUpRight01Icon" :size="14" class="text-sky-600" />
-        </NuxtLink>
-
-        <div
-          class="inline-flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-1.5 text-xs text-emerald-800 shadow-2xs"
-          role="status"
-          aria-label="Status sumber data"
-        >
-          <span
-            class="size-2 rounded-full shrink-0"
-            :class="activeSourceId === 'google-sheets'
-              ? (activeSourceMeta.connectionStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse')
-              : 'bg-emerald-500'"
-            aria-hidden="true"
-          />
-          <span class="font-bold">{{ activeSourceId === 'google-sheets' ? 'sheets' : 'DataDev' }}</span>
-          <span class="text-emerald-300">|</span>
-          <HugeiconsIcon :icon="File01Icon" :size="14" class="text-emerald-700 shrink-0" />
-          <span class="font-medium text-emerald-950 truncate max-w-[260px]">
-            {{ activeSourceId === 'google-sheets' ? 'Spreadsheet Produksi (Lead Measure)' : activeSourceFilename }}
-          </span>
-        </div>
-      </div>
-    </header>
+    <HeaderGlobal data-animate-section
+      :breadcrumbs="[{ label: 'Production', to: '/production', icon: SoilMoistureFieldIcon }, { label: 'Lead Measure Karet' }]"
+      title="Lead Measure Karet"
+      source-link="/data-source?tab=lead-measure" source-link-label="Pusat Data Source"
+      :source-name="activeSourceId === 'google-sheets' ? 'sheets' : 'DataDev'"
+      :source-detail="activeSourceId === 'google-sheets' ? 'Spreadsheets Lead Measure Karet' : activeSourceFilename"
+      :source-tone="activeSourceId !== 'google-sheets' ? 'neutral' : isError || activeSourceMeta.connectionStatus === 'failed' ? 'error' : isLoading || activeSourceMeta.connectionStatus !== 'connected' ? 'warning' : 'success'"
+      :source-loading="isLoading"
+      :updated-at="activeSourceId === 'google-sheets' ? store.dataset.value?.metadata.parsedAt : null"
+      tone="sky" />
 
     <!-- Remote Source Loading State -->
     <DataLoadingState

@@ -10,9 +10,9 @@ const { isCollapsed, toggleCollapse } = useSidebar()
 
 <template>
   <header
-    class="sticky top-0 z-20 w-full px-3 py-3 sm:px-5 lg:px-7"
+    class="sticky top-0 z-20 w-full py-3"
   >
-    <div class="navbar-glass grid min-h-14 grid-cols-[auto_1fr_auto] items-center gap-2 rounded-[24px] px-2.5 py-2 sm:gap-3 sm:px-3 lg:px-4">
+    <div class="app-content-width navbar-glass mx-auto grid min-h-14 grid-cols-[auto_1fr_auto] items-center gap-2 rounded-[24px] px-2.5 py-2 sm:gap-3 sm:px-3 lg:px-4">
       <!-- Left: navigation controls -->
       <div class="flex min-w-0 items-center justify-self-start gap-2 sm:gap-3">
         <!-- Desktop Collapse Button -->

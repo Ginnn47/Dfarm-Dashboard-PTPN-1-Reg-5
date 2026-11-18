@@ -11,21 +11,43 @@ import {
   Coins01Icon,
 } from '@hugeicons/core-free-icons'
 
+export interface MetricCardItem {
+  id: string
+  label: string
+  value?: string | number | null
+  unit?: string
+  trend?: number | null
+  trendLabel?: string
+  trendStatus?: 'positive' | 'negative' | 'warning' | 'neutral'
+  status?: 'positive' | 'negative' | 'warning' | 'neutral'
+  context?: string
+  icon?: any
+  accent?: string
+  iconColor?: string
+  tone?: 'emerald' | 'sky' | 'orange'
+  loading?: boolean
+  empty?: boolean
+  valueTitle?: string
+  customFormatter?: (val: number) => string
+}
+
 const props = defineProps<{
   label: string
   value?: string | number | null
   unit?: string
   trend?: number | null
   trendLabel?: string
+  trendStatus?: MetricCardItem['trendStatus']
   status?: 'positive' | 'negative' | 'warning' | 'neutral'
   context?: string
   icon?: any
   accent?: string
   iconColor?: string
-  tone?: 'emerald' | 'sky'
+  tone?: MetricCardItem['tone']
   loading?: boolean
   empty?: boolean
   customFormatter?: (val: number) => string
+  valueTitle?: string
 }>()
 
 const resolvedIcon = computed(() => {
@@ -60,6 +82,7 @@ const formattedValue = computed(() => {
 })
 const trendClasses = computed(() => {
   if (props.trend == null) return ''
+  if (props.trendStatus) return ({ positive: 'text-emerald-600', negative: 'text-rose-600', warning: 'text-amber-600', neutral: 'text-slate-500' })[props.trendStatus]
   return props.trend >= 0 ? 'text-emerald-600' : 'text-rose-600'
 })
 
@@ -98,7 +121,7 @@ const resolvedIconColor = computed(() => {
 
 <template>
   <div
-    class="group relative flex flex-col justify-between rounded-2xl border border-slate-200/80 border-t-4 bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+    class="group relative flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 border-t-4 bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
     :class="resolvedAccent"
   >
     <div v-if="loading" class="flex w-full items-center justify-center py-6">
@@ -128,7 +151,7 @@ const resolvedIconColor = computed(() => {
 
       <!-- Main Value -->
       <div class="mt-2.5 sm:mt-3 flex items-baseline gap-1.5">
-        <span class="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-slate-900 leading-tight">
+        <span class="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-slate-900 leading-tight" :title="valueTitle">
           {{ formattedValue }}
         </span>
         <span v-if="unit" class="text-xs font-semibold text-slate-400">{{ unit }}</span>

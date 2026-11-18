@@ -256,12 +256,21 @@ test('On-Farm Service 5: Security check - Credential secrets and spreadsheet ID 
     statusCode: 503,
   })
 
-  const formatted = formatOnFarmErrorResponse(rawError, 'req_test_sec')
+  const originalConsoleError = console.error
+  const logged: string[] = []
+  console.error = (...parts: unknown[]) => { logged.push(parts.map(String).join(' ')) }
+  let formatted: ReturnType<typeof formatOnFarmErrorResponse>
+  try {
+    formatted = formatOnFarmErrorResponse(rawError, 'req_test_sec')
+  } finally {
+    console.error = originalConsoleError
+  }
 
   assert.equal(formatted.apiVersion, 'v1')
   assert.equal(formatted.error.code, 'SOURCE_NOT_CONFIGURED')
   assert.equal(formatted.error.message.includes(secretId), false)
   assert.equal(formatted.error.message.includes(secretToken), false)
+  assert.equal(logged.some((line) => line.includes(secretId) || line.includes(secretToken)), false)
 })
 
 // =============================================================================

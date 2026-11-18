@@ -248,6 +248,14 @@ If a KPI formula is not documented:
 Frontend should display KPI results from the API rather than becoming
 the authoritative calculation engine.
 
+Per ADR-0002, for interactive dashboard filtering in v1, canonical records are
+delivered by the API, and deterministic pure domain calculation functions (e.g.
+`computeKpis`, `aggregateMonthly` in `app/data/production/types.ts`) are
+executed reactively on the client. Presentational Vue components must never
+independently define or implement business calculations; they must consume
+these centralized domain functions. If authoritative KPI summaries are required
+by external consumers, backend calculation endpoints will be evaluated.
+
 ---
 
 # 11. Validation Rules
@@ -339,10 +347,12 @@ for genuine application-level client state.
 Use:
 
 ```text
-TanStack Query
+TanStack Query / native $fetch with domain source reactivity
 ```
 
-for server/API state.
+for server/API state. Per ADR-0002, Production v1 uses native Nuxt `$fetch` with
+domain source reactivity; TanStack Query remains reserved for future phases if
+complex multi-resource caching is required.
 
 Do not duplicate the same server dataset in multiple state systems without a clear reason.
 

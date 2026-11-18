@@ -228,8 +228,8 @@ test('Multi-month range mode vs single-month spotlight mode contract', () => {
   assert.equal(displayDataSingle.length, 12, 'In single month spotlight mode, displayData uses 12-month context')
 })
 
-test('ProductionFilterBar: Terapkan button removed, only Reset Filter exists with solid emerald accent matching OnFarm standard', () => {
-  const compPath = path.resolve(process.cwd(), 'app/components/dashboard/prod/ProductionFilterBar.vue')
+test('FilterGlobal: Terapkan button removed, only Reset Filter exists with solid emerald accent matching OnFarm standard', () => {
+  const compPath = path.resolve(process.cwd(), 'app/components/dashboard/reusable/FilterGlobal.vue')
   const content = fs.readFileSync(compPath, 'utf-8')
 
   assert.equal(content.includes('Terapkan'), false, 'Terapkan button must be removed')

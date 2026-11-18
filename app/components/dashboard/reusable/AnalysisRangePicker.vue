@@ -15,6 +15,7 @@ const props = withDefaults(defineProps<{
   maxMonth: number
   disabled?: boolean
   tone?: 'emerald' | 'sky'
+  ariaLabel?: string
 }>(), {
   disabled: false,
   tone: 'emerald',
@@ -145,6 +146,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
   <div ref="pickerRef" class="relative w-full" @keydown="handleKeydown">
     <button
       type="button"
+      :aria-label="ariaLabel"
       class="flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-left text-xs font-bold text-slate-800 shadow-2xs transition-all hover:border-slate-300 hover:bg-slate-50/50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer"
       :class="tone === 'sky'
         ? 'focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20'

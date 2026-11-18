@@ -166,30 +166,32 @@ It should remain visually stable across application pages.
 
 ## 5.2 Navigation Structure
 
-Current information architecture:
+Verified information architecture and route hierarchy as implemented in `AppSidebar.vue` and `app/pages`:
 
-```text
-OVERVIEW
+### Overview
+- **Dashboard** (`/`) — *Implemented*
+  - Central executive portfolio summary and entry landing view.
 
-  Dashboard Utama
+### Data Monitor
+- **Production** (`/production`) — *Implemented*
+  - **Dashboard Produksi** (`/production`) — *Implemented*
+    - Operational monitoring for core commodities: Kelapa Sawit, Karet, Teh, and Kopi.
+  - **Lead Measure Karet** (`/production/lead-measure-karet`) — *Implemented*
+    - Daily and monthly lead measures, tapping activity indicators, and observational notes.
+- **Finance** (`/finance`) — *Implemented / expanding*
+  - One Finance page with internal Summary, Cash Cost, and Profit & Loss sections. Summary and Cash Cost consume the existing Finance API; Profit & Loss remains a maintenance placeholder.
+- **Investment On Farm** (`/investment/on-farm`) — *Implemented*
+  - Capital expenditure, SAP WBS, and Rekap investment tracking for on-farm plantation projects.
+- **Investment Off Farm** (`/investment/off-farm`) — *Planned*
+  - Placeholder route rendering `<UnderDevelopment title="Investment Off Farm" />` with navigation labeled `"Soon"`. Off-farm investment monitoring is deferred.
 
+### Data Source
+- **Data Source** (`/data-source`) — *Implemented*
+  - Multi-domain source provider status, Google Sheets configuration, persistent source selection (Development vs. Google Sheets), and ingestion health.
 
-DATA MONITOR
-
-  Produksi
-  Keuangan
-  Investasi On Farm
-  Investasi Off Farm
-
-
-DATA SOURCE
-
-  Google Sheets
-  Sync Status
-  Validation
-```
-
-The exact menu structure may evolve as requirements become clearer.
+### Implementation State Distinctions
+- **Implemented**: Active page with complete UI layout, data composables, state management, and functional visualizations.
+- **Planned**: Routed placeholder destination using `UnderDevelopment.vue` and badged with `"Soon"`. No live Google Sheets connection, business calculations, or authoritative KPIs exist for planned routes.
 
 ## 5.3 Sidebar Visual Rules
 
@@ -249,98 +251,44 @@ into a single status concept.
 
 # 6. Application Header
 
-The top header contains global context and utility actions.
+The application header provides a persistent top navigation bar across all application pages, implemented via `AppHeader.vue`.
 
 Reference structure:
 
 ```text
-┌──────────────────────────────────────────────────────────────┐
-│ Logo │ Search │ Current Unit / Region │ Quick Sync │ User   │
-└──────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────┐
+│ [Collapse / Menu] [D-Farm Title & Subtitle]      [Settings] [Theme] [D]│
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
-## 6.1 Header Elements
+## 6.1 Verified Responsibilities & Elements
 
-Possible elements:
+The application header contains persistent global navigation controls, branding, and shell-level utilities:
 
-### A. Global Search
+### A. Navigation Controls (Left Region)
+- **Desktop Sidebar Collapse Button**: A button visible on desktop viewports (`lg:flex`) that toggles the sidebar state between expanded (`w-72` / 288px) and compact icon-only (`w-20` / 80px) via `useSidebar()`. Accessible labels dynamically reflect `'Perluas sidebar'` or `'Ciutkan sidebar'`.
+- **Mobile Navigation Drawer Trigger**: A hamburger menu button visible on mobile and tablet viewports (`lg:hidden`) that emits `toggleNavigation` to open the full-height overlay drawer.
+- **Application Branding & Title**: A link pointing to the root dashboard (`/`):
+  - Primary title: **D-Farm Dashboard Monitoring** (bold, tracking-tight).
+  - Subtitle: **Bidang Tanaman dan Teknik Pengolahan** (compact font, visible on `sm` viewports and above).
 
-Purpose:
+### B. Utility Controls & User Profile (Right Region)
+- **Settings Control**: Provides quick access to application settings (`Pengaturan` action button).
+- **Theme Mode Control (Placeholder)**: A dark mode toggle control exists as an accessible visual placeholder (`aria-disabled="true"`, `title="Mode gelap akan tersedia nanti"`). Light mode remains the canonical application design system; dark mode is deferred to a future milestone.
+- **User Profile Avatar**: Displays the user avatar badge (`D` avatar badge for DFARM / PT Perkebunan Nusantara identity).
 
-- quick navigation
-- search dashboard sections
-- search operational units
-- future command palette
+### C. Visual Styling & Placement
+- **Glassmorphic Floating Pill**: Built with `.navbar-glass` using a semi-transparent white backdrop (`rgba(255, 255, 255, 0.56)`), subtle borders (`rgba(255, 255, 255, 0.74)`), soft drop shadow, and CSS backdrop-blur (`16px`).
+- **Sticky Layout**: Pinned to the top of the viewport (`sticky top-0 z-20`) with responsive padding.
 
-Example:
+## 6.2 Architectural Decisions & Scope Boundaries
 
-```text
-Quick jump / search
-```
+### A. Global Search — Deferred
+Global search is intentionally **deferred** until backend search infrastructure, indexing capabilities, and search query requirements are formally designed. The application shell does not include a generic or fake client-side database search input.
 
-Do not implement global search as a generic full-database search
-until the backend search requirements are defined.
-
-### B. Current Context
-
-Example:
-
-```text
-Kebun Renteng · Jember
-```
-
-This represents the currently selected organizational/unit context.
-
-### C. Quick Sync
-
-Example:
-
-```text
-↻ Quick Sync
-```
-
-Purpose:
-
-- manually trigger data refresh
-
-Behavior:
-
-```text
-Idle
-  ↓
-Syncing
-  ↓
-Success / Warning / Error
-```
-
-The UI must never imply successful synchronization
-before the API confirms success.
-
-### D. Notification
-
-Reserved for:
-
-- validation problems
-- synchronization failures
-- system warnings
-
-### E. User Profile
-
-Display:
-
-- user name
-- role
-- organization/context
-
-Potential roles:
-
-```text
-Admin
-Evaluator
-```
-
-Role-based access control is a backend concern,
-but the frontend should hide inaccessible navigation/actions.
+### B. Unit Context & Quick Sync — Governed at Page Level
+- **Unit / Regional Context**: Operational filters (such as regional unit, kebun/estate, commodity, and analysis period) vary significantly between domains (e.g. Production vs. Investment On-Farm vs. Lead Measure Karet). Production, Finance, and Investment On-Farm use `FilterGlobal` for presentation while each page owns its filter state and dependencies. Lead Measure Karet retains `LeadMeasureFilterBar`. The global header does not own organizational context selection.
+- **Data Synchronization & Refresh**: Refresh triggers, loading states, and source switching (Development vs. Google Sheets) are handled at the domain level via `useDataSource`, `DataLoadingState`, and page-level controls. The global header does not trigger uncontrolled or unverified data refresh.
 
 ---
 
@@ -1818,7 +1766,183 @@ This milestone is complete when:
 
 ---
 
-# 52. Design Principle Summary
+# 52. Finance Summary Visual Specification
+
+This section defines the visual implementation contract for the existing
+Finance Summary page. It is a frontend presentation specification only. The
+page must continue to consume canonical Finance API responses and must not
+reimplement backend calculations or use the HTML reference values as data.
+
+## 52.1 Scope and Composition
+
+Finance remains one route, `/finance`, with three internal sections:
+
+```text
+Finance page
+  - Summary
+  - Cash Cost
+  - Profit & Loss (maintenance state)
+```
+
+Summary is the default section. Finance-specific visual components live
+directly under `app/components/dashboard/finance/` and should remain focused
+on one visualization or analytical unit:
+
+```text
+app/components/dashboard/reusable/MetricCardGrid.vue (renders MetricCard.vue)
+FncSummaryMonthlyPerformance.vue
+FncSummaryMonthlyBarChart.vue
+FncSummaryVirtualMarquee.vue
+FncSummaryVerMarquee.vue
+FncSummaryMultiSeriesPieChart.vue
+FncSummaryFinancialRatio.vue
+FncSummaryCostDominance.vue
+```
+
+The current repository may use equivalent `Finance*` names while the visual
+responsibilities remain separate. Do not create nested Finance subfolders for
+these units.
+
+## 52.2 Shared KPI Cards
+
+Components: `app/components/dashboard/reusable/MetricCardGrid.vue` and `MetricCard.vue`
+
+Use one reusable KPI component and one styling system across Summary, Cash
+Cost, and Profit & Loss. Each section supplies its own four metric definitions;
+only the four metrics for the active section are visible at one time.
+
+- Layout: four equal cards on wide screens, two columns on tablet, one column on mobile.
+- Hierarchy: compact metric label, prominent value, unit, then REAL versus RKAP comparison.
+- Formatting: use the API unit metadata; use Indonesian number formatting; do not format null/unavailable as zero.
+- Icon: one restrained semantic icon per card, aligned with the metric title.
+- Comparison: show variance and achievement only when both values are available.
+- Status: green indicates favorable performance, orange indicates partial/warning, and red indicates unfavorable or invalid data; status text must accompany color.
+- Empty data: show `Tidak tersedia` and preserve the card footprint so the grid does not shift.
+
+## 52.3 Monthly Performance
+
+Container: `FncSummaryMonthlyPerformance.vue`
+
+Chart: `FncSummaryMonthlyBarChart.vue`
+
+Supporting marquee: `FncSummaryVirtualMarquee.vue`
+
+The main visualization is a grouped monthly bar chart. Months remain in
+chronological Jan-Dec order and the chart preserves the distinction between
+REAL and RKAP.
+
+Two modes use the same container and axis treatment:
+
+1. `Profit Performance`: Penjualan Bersih and Laba Operasional.
+2. `Cost Performance`: Cash Cost / Kg and HPP.
+
+Visual and interaction rules:
+
+- REAL uses the primary orange Finance accent; RKAP uses a restrained green or amber comparison accent.
+- The legend must name the metric and basis explicitly; do not rely on color alone.
+- Tooltips show month, metric name, REAL/RKAP basis, formatted value, unit, and unavailable state.
+- A partial reporting period is visibly labeled and must not be presented as a complete year.
+- Missing monthly values remain gaps or `Tidak tersedia`; they are never coerced to zero.
+- Switching mode updates the metric labels, series, units, tooltip, and scale without changing the surrounding layout.
+- Loading, empty, warning, and error states use the shared dashboard state pattern.
+
+`FncSummaryVirtualMarquee.vue` is a supporting estate-information stream inside
+the monthly performance composition. It must remain separate from chart
+calculation and rendering, use canonical records only, and hide records that
+do not have meaningful display data.
+
+## 52.4 Vertical Marquee
+
+Component: `FncSummaryVerMarquee.vue`
+
+This is a separate visualization from the monthly performance container. It
+uses `public/images/vmbg.png` as the background asset and moves content from
+bottom to top.
+
+- Use a clipped, overflow-hidden viewport with a stable content column.
+- Keep the background asset subtle enough that text and status colors remain readable.
+- Use a calm continuous upward animation with consistent item spacing; avoid aggressive easing or rapid cycling.
+- Pause movement on hover and keyboard focus when the component is interactive.
+- Preserve the source order and provenance of each item.
+- On mobile, reduce item density and animation distance without changing the direction.
+- If there are no eligible items, show an honest empty state instead of a blank animated track.
+
+## 52.5 Multi-Series Contribution Chart
+
+Component: `FncSummaryMultiSeriesPieChart.vue`
+
+Display two related concentric donut layers:
+
+- Inner ring: sales contribution by commodity.
+- Outer ring: estate contribution belonging to the selected commodity.
+
+The rings are related data, not two unrelated totals. Commodity colors define
+the inner ring; the associated estate segments use coordinated lighter/darker
+variants. Selecting or hovering a commodity highlights its inner segment,
+filters or emphasizes its estate segments, and updates the supporting panel.
+
+- Tooltip: commodity or estate, value, share, REAL/RKAP basis where available, and unit.
+- Center label: selected commodity and its contribution summary.
+- Supporting panel: selected commodity, estate distribution, total, and unavailable notes.
+- Keep legends and labels readable on small screens; move the supporting panel below the chart on mobile.
+- No value is fabricated when a commodity or estate contribution is unavailable.
+
+## 52.6 Financial Ratio
+
+Component: `FncSummaryFinancialRatio.vue`
+
+Display three consistently sized semicircular gauges:
+
+- Serapan Anggaran Cash Cost (LM13 REAL / RKAP, with 100% budget benchmark)
+- Cash Cost / Revenue
+- Gross Profit Margin
+
+Each gauge contains a neutral track, an actual arc, a centered percentage,
+and a compact REAL versus RKAP comparison. Show the difference in percentage
+points when both values exist. Use green/orange/red semantic status treatment
+with an accompanying text label. If the API does not provide the ratio,
+render `Tidak tersedia` in the gauge footprint and identify the missing field;
+do not calculate an authoritative ratio inside the presentational component.
+
+## 52.7 Cost Dominance
+
+Component: `FncSummaryCostDominance.vue`
+
+Use a treemap for the largest production cost components with two modes:
+
+- Biaya Tanaman
+- Biaya Pengolahan
+
+Tile area follows the canonical cost value. Preserve the distinctive Finance
+reference palette while keeping text contrast high:
+
+- large tile: category name and formatted value;
+- secondary tile: category name and percentage;
+- tooltip: full category, value, percentage, basis, and reporting period.
+
+Switching modes changes the tile dataset, labels, tooltip, and legend without
+changing the container dimensions. Empty or unavailable component data uses a
+state panel, not zero-sized fabricated tiles. The tile arrangement must remain
+responsive and must not allow labels to overlap neighboring content.
+
+## 52.8 Shared Visual and Data Rules
+
+- Page background is neutral and light; visualization containers are white with subtle borders and restrained radius/shadow.
+- Orange is the primary Finance accent; dark slate is used for primary typography; green and orange remain semantic comparison colors.
+- Keep spacing and card proportions consistent with the existing dashboard shell.
+- Use ECharts for charts and existing reusable loading/error/empty components.
+- Preserve six commodities only: Karet, Teh, Arabika, Robusta, Edelweis, and Bulk.
+- Regional 5 is a benchmark/consolidation and is not counted as an estate.
+- Arabica special allocation remains separate where the API exposes it.
+- REAL and RKAP remain separate series throughout the page.
+- Partial periods must be visibly distinguished.
+- Missing values remain unavailable and are never silently converted to zero or filled from another source.
+- Summary and Cash Cost are the current functional scope. Profit & Loss stays in maintenance state until its approved API fields exist.
+- The HTML and screenshot are visual references only; sample values, decorative text, and source-specific implementation details must not be copied as business data.
+
+---
+
+# 53. Design Principle Summary
 
 DFARM should follow one central principle:
 
@@ -1849,14 +1973,14 @@ It should help the user answer:
 
 ---
 
-# 53. Current Design Status
+# 54. Current Design Status
 
 ```text
 Design System        → Draft
 Application Shell    → Planned
 Dashboard Layout     → Planned
 Production Dashboard → Planned
-Finance Dashboard    → Planned
+Finance Dashboard    → Implemented / expanding
 Investment Dashboard → Planned
 Data Source UI       → Planned
 Validation UI        → Planned
@@ -1871,12 +1995,12 @@ not as a permanent restriction on the final dashboard.
 
 ---
 
-# 54. Investment On Farm Dashboard (Two-Section Architecture & Downward Inline Drawer)
+# 55. Investment On Farm Dashboard (Two-Section Architecture & Downward Inline Drawer)
 
 This specification defines the visual hierarchy, component architecture, and interaction
 model for the DFARM Investment On Farm monitoring domain.
 
-## 54.1 Navigation Architecture — Two-Section Single-Page UX (Terminology: Strictly "Section")
+## 55.1 Navigation Architecture — Two-Section Single-Page UX (Terminology: Strictly "Section")
 
 To provide non-technical users with an intuitive, executive-friendly experience while avoiding visual clutter,
 the dashboard strictly adopts the user-mandated **"Section"** terminology (retiring the term "Layer") and
@@ -1915,7 +2039,7 @@ organizes content into **two cohesive analytical sections** on the `/investment/
 - Global filter state (`selectedPeriod`, `isManualCutoff`, `selectedEstate`, `selectedCommodity`, `selectedPhase`, `selectedAfdeling`) is 100% preserved and shared across both sections.
 - Tab 3 (old Transaction Journal page) is completely retired from the main navigation; transaction ledger inspection is embedded directly inside the Downward Inline Project Drawer.
 
-## 54.2 Activity Chips — 2-Line Smooth Horizontal Scroll & Hierarchy
+## 55.2 Activity Chips — 2-Line Smooth Horizontal Scroll & Hierarchy
 
 The activity cards in Section 2 communicate field work to non-technical users with smooth navigation and strict information hierarchy:
 1. **2-Line Horizontal Scroll Layout**: Cards are arranged in a 2-row multi-column grid (`grid-rows-2 grid-flow-col`) with `auto-cols-[calc((100%-3*0.625rem)/4)]` on desktop. Exactly 8 cards display by default in 2 lines. When more than 8 activities exist, the container scrolls horizontally without clipping.
@@ -1926,7 +2050,7 @@ The activity cards in Section 2 communicate field work to non-technical users wi
 6. **Contribution Percentage**: Labeled clearly as `Porsi [X]%` with accessible tooltip *"Porsi dari total realisasi yang ditampilkan"* to prevent confusion with budget absorption.
 7. **Activity Selection & Quick Clear**: Clicking an activity chip toggles a local filter on related projects and displays an active-filter badge: `Aktivitas dipilih: [Nama] ✕`. Clearing restores the full exploration without altering global filters.
 
-## 54.3 Downward Inline Project Drawer (`OnFarmProjectDrawer.vue`)
+## 55.3 Downward Inline Project Drawer (`OnFarmProjectDrawer.vue`)
 
 Instead of opening a floating modal or fixed slide-over overlay from the right edge, clicking on any project in Section 2 (via Project Definition or `Lihat Ringkasan Proyek` button) extends the content **downward directly beneath the project table row** (`<tr v-if="expandedProject === p.projectDefinition"><td colspan="7">...`), pushing the page down naturally without secondary popup dialogs or overlays.
 
@@ -1964,7 +2088,7 @@ Instead of opening a floating modal or fixed slide-over overlay from the right e
 5. **Journal Transaction Navigation**:
    - One unified CTA: `Buka Jurnal Transaksi`, passing the project definition and selected WBS filter to the full transaction ledger in Section 2 without duplicating pagination or transaction tables inside the drawer.
 
-## 54.4 Minimalist Icon Styling & Enterprise Theme Standards
+## 55.4 Minimalist Icon Styling & Enterprise Theme Standards
 
 - Replaces arbitrary icon containers with 32px bold (`stroke-width="2.2"`) standalone **Hugeicons** without background boxes (`no-bg`).
 - **Production Theme**: Emerald green (`text-emerald-700`).
@@ -1973,11 +2097,11 @@ Instead of opening a floating modal or fixed slide-over overlay from the right e
 
 ---
 
-# 55. Data Source Management and Multi-Source UI/UX Architecture
+# 56. Data Source Management and Multi-Source UI/UX Architecture
 
 This section specifies the user experience, component states, and interaction patterns for managing data sources (Development vs. Google Sheets) across DFARM dashboards.
 
-## 55.1 Four-Dimensional Source State Model
+## 56.1 Four-Dimensional Source State Model
 
 To eliminate ambiguous UI states, the user interface must strictly decouple four separate dimensions of data source status:
 
@@ -1991,7 +2115,7 @@ UI Rules:
 - A successful HTTP 200 response must NEVER be displayed as "Valid" until the schema validation payload verifies zero critical schema errors.
 - A connection failure must never be masked as an empty dataset.
 
-## 55.2 Data Source Management Page (`/data-source`)
+## 56.2 Data Source Management Page (`/data-source`)
 
 The Data Source page serves as the centralized administrative hub for source governance:
 - **Domain Switcher**: Tabs for independent domain control (`Produksi`, `Lead Measure Karet`, `Investasi On-Farm`, `Keuangan`, `Investasi Off-Farm`).
@@ -2003,7 +2127,7 @@ The Data Source page serves as the centralized administrative hub for source gov
 - **Transparent Diagnostics**: Displays technical details (sheet names, cell ranges, record counts, detected columns, and non-fatal warnings) without exposing private spreadsheet IDs or API tokens.
 - **Concise Content Standard**: Avoid duplicate helper text, unneeded placeholder alerts, or redundant status banners.
 
-## 55.3 Dashboard-Level Source Context & Switching
+## 56.3 Dashboard-Level Source Context & Switching
 
 Dashboards supporting multiple compatible data sources (such as Production Monitoring) provide contextual awareness and source controls directly on the dashboard page:
 
@@ -2019,7 +2143,7 @@ Dashboards supporting multiple compatible data sources (such as Production Monit
 - **Single-Source Dashboards**:
   - Dashboards currently limited to a single operational mode (e.g., local development or prototype mode) display an informative status pill linked to `/data-source` but do NOT display an active source switch.
 
-## 55.4 Consistent Failure & Edge-Case States
+## 56.4 Consistent Failure & Edge-Case States
 
 The UI must render distinct visual states for all failure and edge-case categories rather than collapsing them into a generic error message:
 
@@ -2037,7 +2161,7 @@ The UI must render distinct visual states for all failure and edge-case categori
 
 *UI Invariant: Never label schema or mapping errors as a "connection failure". Always distinguish credential/transport errors from data structure errors.*
 
-## 55.5 Visual Consistency & Design Token Compliance
+## 56.5 Visual Consistency & Design Token Compliance
 
 All source management UI components must adhere to the DFARM Design System:
 - **Card Containers**: White card, `border border-slate-200/80`, `rounded-2xl`, subtle elevation `shadow-2xs`, and standard padding (`p-5 sm:p-6`).

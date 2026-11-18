@@ -13,13 +13,18 @@ import {
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
 import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
+import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { useOnFarmData } from '~/composables/useOnFarmData'
 import { useDataSource } from '~/composables/useDataSource'
-import OnFarmFilterBar from '~/components/dashboard/onfarm/OnFarmFilterBar.vue'
+import FilterGlobal, { type FilterField, type FilterChip } from '~/components/dashboard/reusable/FilterGlobal.vue'
+import type { AnalysisRangeSelection } from '~/components/dashboard/reusable/AnalysisRangePicker.vue'
+import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
+import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
+import { ThreeDViewIcon, Target01Icon, AnalyticsUpIcon, GitCompareIcon, MoneyExchange03Icon } from '@hugeicons/core-free-icons'
+import { formatRupiahCompact, formatRupiahFull, formatPercent } from '~/utils/formatters'
 import OnFarmLayerNavigation from '~/components/dashboard/onfarm/OnFarmLayerNavigation.vue'
 import OnFarmReconciliationBanner from '~/components/dashboard/onfarm/OnFarmReconciliationBanner.vue'
-import OnFarmKpiCards from '~/components/dashboard/onfarm/OnFarmKpiCards.vue'
 import OnFarmMonthlyLeadBarChart from '~/components/dashboard/onfarm/OnFarmMonthlyLeadBarChart.vue'
 import OnFarmScurveChart from '~/components/dashboard/onfarm/OnFarmScurveChart.vue'
 import OnFarmMonthlyAbsorptionChart from '~/components/dashboard/onfarm/OnFarmMonthlyAbsorptionChart.vue'
@@ -65,7 +70,6 @@ const {
   searchQuery,
 
   availableEstates,
-  estateStatusMap,
   selectedEstateStatus,
   availableCommodities,
   availablePhases,
@@ -86,6 +90,7 @@ const {
 
   resetFilters,
   applyAnalysisRange,
+  setCutoffPeriod,
 } = useOnFarmData()
 
 const fullMonthlyTrend = computed(() => {
@@ -127,7 +132,7 @@ const selectedSpotlightMonth = computed(() => {
   return null
 })
 
-function handleApplyAnalysisRange(val?: { preset: any; startMonth: number; endMonth: number }) {
+function handleApplyAnalysisRange(val?: AnalysisRangeSelection) {
   if (val) {
     draftAnalysisRangePreset.value = val.preset
     draftAnalysisRangeStartMonth.value = val.startMonth
@@ -135,15 +140,58 @@ function handleApplyAnalysisRange(val?: { preset: any; startMonth: number; endMo
   }
   applyAnalysisRange()
 }
+function changeOnFarmRange(_id: string, value: AnalysisRangeSelection) { handleApplyAnalysisRange(value) }
+
+const onFarmFilterFields = computed<FilterField[]>(() => [
+  { id: 'period', kind: 'dropdown', label: 'Periode Cut-off', value: String(selectedPeriod.value), options: MONTH_NAMES.map((name, index) => ({ value: String(index + 1), label: `Bulan ${index + 1} (${name})` })) },
+  { id: 'range', kind: 'range', label: 'Rentang Analisis', preset: draftAnalysisRangePreset.value, startMonth: draftAnalysisRangeStartMonth.value, endMonth: draftAnalysisRangeEndMonth.value, maxMonth: selectedPeriod.value },
+  { id: 'estate', kind: 'dropdown', label: 'Kebun', value: selectedEstate.value, options: [{ value: 'ALL', label: 'Semua Kebun' }, ...availableEstates.value.map(value => ({ value, label: value.replace(/^KEBUN\s+/i, '').trim().toUpperCase() || value }))] },
+  { id: 'afdeling', kind: 'dropdown', label: 'Afdeling', value: selectedAfdeling.value, options: [{ value: 'ALL', label: 'Semua Afdeling' }, ...availableAfdelings.value.map(value => ({ value, label: value }))] },
+  { id: 'commodity', kind: 'dropdown', label: 'Komoditas', value: selectedCommodity.value, options: [{ value: 'ALL', label: 'Semua Komoditas' }, ...availableCommodities.value.map(value => ({ value, label: value }))] },
+  { id: 'phase', kind: 'dropdown', label: 'Fase Tanam', value: selectedPhase.value, options: [{ value: 'ALL', label: 'Semua Fase Tanam' }, ...availablePhases.value.map(value => ({ value, label: value }))] },
+])
+const hasOnFarmFilters = computed(() => selectedEstate.value !== 'ALL' || selectedAfdeling.value !== 'ALL' || selectedCommodity.value !== 'ALL' || selectedPhase.value !== 'ALL' || isManualCutoff.value || analysisRangePreset.value !== 'ytd' || analysisRangeStartMonth.value !== 1 || analysisRangeEndMonth.value !== selectedPeriod.value)
+const onFarmFilterChips = computed<FilterChip[]>(() => [
+  ...(selectedEstate.value !== 'ALL' ? [{ id: 'estate', label: 'Kebun', value: selectedEstate.value.replace(/^KEBUN\s+/i, '').trim().toUpperCase() }] : []),
+  ...(selectedAfdeling.value !== 'ALL' ? [{ id: 'afdeling', label: 'Afdeling', value: selectedAfdeling.value }] : []),
+  ...(selectedCommodity.value !== 'ALL' ? [{ id: 'commodity', label: 'Komoditas', value: selectedCommodity.value }] : []),
+  ...(selectedPhase.value !== 'ALL' ? [{ id: 'phase', label: 'Fase', value: selectedPhase.value }] : []),
+  ...(isManualCutoff.value ? [{ id: 'period', label: 'Manual Cut-Off', value: `Bulan ${selectedPeriod.value}`, tone: 'warning' as const }] : []),
+  ...(hasOnFarmFilters.value ? [{ id: 'range', label: 'Rentang Analisis', value: analysisRangeLabel.value, removable: false }] : []),
+])
+function changeOnFarmFilter(id: string, value: string) {
+  switch (id) {
+    case 'period': setCutoffPeriod(Number(value)); break
+    case 'estate': selectedEstate.value = value; break
+    case 'afdeling': selectedAfdeling.value = value; break
+    case 'commodity': selectedCommodity.value = value; break
+    case 'phase': selectedPhase.value = value; break
+  }
+}
+function removeOnFarmChip(id: string) {
+  if (id === 'period') setCutoffPeriod(detectedPeriod.value, false)
+  else if (id === 'estate') selectedEstate.value = 'ALL'
+  else if (id === 'afdeling') selectedAfdeling.value = 'ALL'
+  else if (id === 'commodity') selectedCommodity.value = 'ALL'
+  else if (id === 'phase') selectedPhase.value = 'ALL'
+}
+const onFarmKpiItems = computed<MetricCardItem[]>(() => [
+  { id: 'actual', label: 'REALISASI SAP', icon: ThreeDViewIcon, accent: 'border-t-blue-600', iconColor: 'text-blue-600', value: formatRupiahCompact(kpiSummary.value.actualYtd), valueTitle: formatRupiahFull(kpiSummary.value.actualYtd), context: `${kpiSummary.value.rangeLabel} (${kpiSummary.value.transactionCount.toLocaleString('id-ID')} mutasi)` },
+  { id: 'rkap', label: 'TARGET RKAP', icon: Target01Icon, accent: 'border-t-amber-500', iconColor: 'text-amber-500', value: formatRupiahCompact(kpiSummary.value.rkapYtd), valueTitle: formatRupiahFull(kpiSummary.value.rkapYtd), context: `Alokasi rentang ${kpiSummary.value.rangeLabel}` },
+  { id: 'annual', label: 'PAGU TAHUNAN RKAP', icon: AnalyticsUpIcon, accent: 'border-t-blue-500', iconColor: 'text-blue-500', value: formatRupiahCompact(kpiSummary.value.annualRkap), valueTitle: formatRupiahFull(kpiSummary.value.annualRkap), context: 'Tahun Anggaran 2026 (12 Bulan)' },
+  { id: 'variance', label: 'SELISIH / DEVIASI', icon: GitCompareIcon, accent: 'border-t-rose-500', iconColor: 'text-rose-500', value: formatRupiahCompact(kpiSummary.value.variance), valueTitle: formatRupiahFull(kpiSummary.value.variance), context: kpiSummary.value.variance <= 0 ? 'Hemat (Realisasi < RKAP)' : 'Defisit (Realisasi > RKAP)' },
+  { id: 'absorption', label: 'SERAPAN ANGGARAN', icon: MoneyExchange03Icon, accent: 'border-t-emerald-600', iconColor: 'text-emerald-600', value: formatPercent(kpiSummary.value.absorptionYtd), context: `Rentang ${kpiSummary.value.rangeLabel} vs pagu 1 thn: ${formatPercent(kpiSummary.value.absorptionAnnual)}` },
+])
 
 const { onFarmActiveSourceId, setDomainActiveSource } = useDataSource()
 
 const activeWorkbookName = computed(() => {
   if (onFarmActiveSourceId.value === 'google-sheets') {
-    return 'Google Sheets (Investment On-Farm 2026)'
+    return 'Spreadsheets LM 19 Biaya Investasi'
   }
   return store.metadata.value?.fileName || 'LM 19 Biaya Investasi Tanpok 2026.xlsx'
 })
+const onFarmUpdatedAt = computed(() => store.metadata.value?.uploadedAt ?? null)
 
 onMounted(() => {
   if (onFarmActiveSourceId.value === 'google-sheets') {
@@ -210,65 +258,16 @@ useDashboardEntranceAnimation(pageContainer, {
 </script>
 
 <template>
-  <div ref="pageContainer" class="mx-auto max-w-7xl space-y-7 pb-16">
-    <!-- Header Section -->
-    <header data-animate-section class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <!-- Breadcrumbs -->
-        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs font-semibold text-slate-400 mb-1.5">
-          <NuxtLink to="/investment/on-farm" class="text-sky-600 hover:text-sky-700 transition-colors flex items-center gap-1 font-bold">
-            <HugeiconsIcon :icon="SoilMoistureFieldIcon" :size="14" />
-            <span>Investment</span>
-          </NuxtLink>
-          <span class="text-slate-300">/</span>
-          <span class="text-sky-600 font-bold">On Farm</span>
-        </nav>
-
-        <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-950">
-          Investment On Farm
-        </h1>
-        <p class="mt-1 text-xs sm:text-sm text-slate-500 max-w-3xl leading-relaxed">
-          Monitoring realisasi belanja investasi tanaman pokok perkebunan terhadap Target.
-        </p>
-      </div>
-
-      <!-- Active Source Information & Link to Data Source -->
-      <div class="flex flex-col items-start sm:items-end justify-center gap-2 sm:gap-2.5 shrink-0">
-        <NuxtLink
-          to="/data-source?domain=investment-on-farm"
-          class="inline-flex items-center gap-2 rounded-xl border border-sky-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-sky-600 hover:bg-sky-50 transition-colors shadow-2xs"
-          title="Kelola Data Source"
-        >
-          <HugeiconsIcon :icon="Database01Icon" :size="14" class="text-sky-600" />
-          <span>Kelola Data Source</span>
-          <HugeiconsIcon :icon="ArrowUpRight01Icon" :size="14" class="text-sky-600" />
-        </NuxtLink>
-
-        <div
-          class="inline-flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-1.5 text-xs text-emerald-800 shadow-2xs"
-          role="status"
-          aria-label="Status sumber data"
-        >
-          <span
-            class="size-2 rounded-full shrink-0"
-            :class="onFarmActiveSourceId === 'google-sheets'
-              ? (store.isRemoteError.value
-                  ? 'bg-rose-500'
-                  : store.isLoadingRemote.value
-                    ? 'bg-amber-500 animate-pulse'
-                    : 'bg-emerald-500')
-              : 'bg-emerald-500'"
-            aria-hidden="true"
-          />
-          <span class="font-bold">{{ onFarmActiveSourceId === 'google-sheets' ? 'sheets' : 'DataDev' }}</span>
-          <span class="text-emerald-300">|</span>
-          <HugeiconsIcon :icon="File01Icon" :size="14" class="text-emerald-700 shrink-0" />
-          <span class="font-medium text-emerald-950 truncate max-w-[260px]">
-            {{ activeWorkbookName }}
-          </span>
-        </div>
-      </div>
-    </header>
+  <div ref="pageContainer" class="min-w-0 space-y-7 pb-16">
+    <HeaderGlobal data-animate-section
+      :breadcrumbs="[{ label: 'Investment', to: '/investment/on-farm', icon: SoilMoistureFieldIcon }, { label: 'On Farm' }]"
+      title="Investment On Farm"
+      source-link="/data-source?domain=investment-on-farm" source-link-label="Pusat Data Source"
+      :source-name="onFarmActiveSourceId === 'google-sheets' ? 'sheets' : 'DataDev'"
+      :source-detail="activeWorkbookName"
+      :source-tone="onFarmActiveSourceId !== 'google-sheets' ? 'neutral' : store.isRemoteError.value ? 'error' : store.isLoadingRemote.value || !store.isLoaded.value || store.activeSourceType.value !== 'google-sheets' ? 'warning' : 'success'"
+      :updated-at="onFarmUpdatedAt"
+      :source-loading="store.isLoadingRemote.value" />
 
     <!-- Remote Source Loading State -->
     <DataLoadingState
@@ -338,32 +337,14 @@ useDashboardEntranceAnimation(pageContainer, {
 
 
       <!-- Global Filter Bar (Preserved Across All Sections) -->
-      <OnFarmFilterBar
-        data-animate-section
-        v-model:selected-period="selectedPeriod"
-        v-model:draft-analysis-range-preset="draftAnalysisRangePreset"
-        v-model:draft-analysis-range-start-month="draftAnalysisRangeStartMonth"
-        v-model:draft-analysis-range-end-month="draftAnalysisRangeEndMonth"
-        v-model:selected-estate="selectedEstate"
-        v-model:selected-afdeling="selectedAfdeling"
-        v-model:selected-commodity="selectedCommodity"
-        v-model:selected-phase="selectedPhase"
-        :is-manual-cutoff="isManualCutoff"
-        :detected-period="detectedPeriod"
-        :analysis-range-preset="analysisRangePreset"
-        :analysis-range-start-month="analysisRangeStartMonth"
-        :analysis-range-end-month="analysisRangeEndMonth"
-        :available-estates="availableEstates"
-        :available-afdelings="availableAfdelings"
-        :available-commodities="availableCommodities"
-        :available-phases="availablePhases"
-        :estate-status-map="estateStatusMap"
-        @update:draft-analysis-range-preset="draftAnalysisRangePreset = $event"
-        @update:draft-analysis-range-start-month="draftAnalysisRangeStartMonth = $event"
-        @update:draft-analysis-range-end-month="draftAnalysisRangeEndMonth = $event"
-        @reset="resetFilters"
-        @apply="handleApplyAnalysisRange"
-      />
+      <FilterGlobal data-animate-section :fields="onFarmFilterFields" :chips="onFarmFilterChips" :show-reset="hasOnFarmFilters"
+        :status-text="`Cut-off: s/d Bln ${selectedPeriod} · ${isManualCutoff ? 'Manual Override' : 'Auto Real-Time'}`"
+        :status-tone="isManualCutoff ? 'warning' : 'default'" tone="sky" aria-label="Filter Parameter Analisis"
+        @change="changeOnFarmFilter" @range-change="changeOnFarmRange" @remove-chip="removeOnFarmChip" @reset="resetFilters">
+        <template v-if="isManualCutoff" #actions>
+          <button type="button" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100" @click="setCutoffPeriod(detectedPeriod, false)">↺ Auto (Bln {{ detectedPeriod }})</button>
+        </template>
+      </FilterGlobal>
 
       <!-- Two-Section Navigation Switcher -->
       <OnFarmLayerNavigation
@@ -432,10 +413,9 @@ useDashboardEntranceAnimation(pageContainer, {
         </div>
 
         <!-- SECTION 1: Five KPI Metrics -->
-        <OnFarmKpiCards
-          data-animate-section
-          :kpis="kpiSummary"
-        />
+        <div data-animate-section>
+          <MetricCardGrid :items="onFarmKpiItems" aria-label="Ringkasan Indikator Kinerja Utama Belanja On-Farm" />
+        </div>
 
         <!-- SECTION 2: Primary Lead Visualization: Rekapitulasi RKAP vs SAP Bulanan (Full Width) -->
         <OnFarmMonthlyLeadBarChart

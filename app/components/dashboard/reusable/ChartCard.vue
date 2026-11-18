@@ -31,7 +31,7 @@ const resolvedIcon = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col rounded-xl border border-slate-200 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md">
+  <div class="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md">
     <div class="flex min-h-[72px] items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
       <div class="flex min-w-0 items-start gap-3.5">
         <!-- Minimalist 32px Bold Icon (No BG container) -->
@@ -58,7 +58,7 @@ const resolvedIcon = computed(() => {
       </div>
     </div>
 
-    <div class="flex-1 p-5">
+    <div class="min-w-0 flex-1 p-5">
       <SharedVisualizationState
         :state="state || 'populated'"
         :empty-title="emptyTitle"

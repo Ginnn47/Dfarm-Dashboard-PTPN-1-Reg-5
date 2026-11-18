@@ -63,6 +63,21 @@ test('Google Sheets reader: maps upstream access errors without leaking the resp
   })
 })
 
+test('Google Sheets reader: identifies an insufficient OAuth scope separately from workbook access', async () => {
+  const body = JSON.stringify({ error: { code: 403, details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } })
+  const reader = new GoogleSheetsReader(config, tokenProvider, {
+    fetchImpl: async () => new Response(body, { status: 403 }),
+    maxRetries: 0,
+  })
+
+  await assert.rejects(reader.readValues(), (error: unknown) => {
+    return error instanceof ProductionApiError
+      && error.code === 'SOURCE_AUTH_FAILED'
+      && error.message.includes('spreadsheets.readonly')
+      && error.cause === undefined
+  })
+})
+
 test('Google Sheets reader: rejects missing token and invalid client configuration', async () => {
   const noTokenReader = new GoogleSheetsReader(config, {
     async getAccessToken() {

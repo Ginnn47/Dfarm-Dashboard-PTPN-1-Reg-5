@@ -2,7 +2,7 @@
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
-  css: ['~/assets/css/main.css'],
+  css: ['~/assets/css/main.css', 'vue-echarts/style.css'],
 
   // Private server configuration. Values are supplied by deployment environment variables.
   runtimeConfig: {
@@ -17,6 +17,10 @@ export default defineNuxtConfig({
       leadMeasure2026MasterSheetsJson: '',
       investmentOnFarmSpreadsheetId: '',
       investmentOnFarmSheetsJson: '',
+      financeEvaSpreadsheetId: '',
+      financeEvaSheetsJson: '',
+      financeLm13SpreadsheetId: '',
+      financeLm13SheetsJson: '',
     },
   },
 
@@ -50,12 +54,12 @@ export default defineNuxtConfig({
     '@vesp/nuxt-fontawesome'
   ],
 
-  // Register only the ECharts features used by the production dashboard.
+  // Shared ECharts registration for direct vue-echarts imports on client and server.
   echarts: {
     // Nuxt renders charts as SVG on the server, then the browser uses Canvas.
     renderer: ['canvas', 'svg'],
-    charts: ['BarChart', 'LineChart'],
-    components: ['GridComponent', 'TooltipComponent', 'LegendComponent', 'TitleComponent', 'DataZoomComponent', 'MarkLineComponent', 'MarkPointComponent']
+    charts: ['BarChart', 'LineChart', 'PieChart', 'ScatterChart', 'GaugeChart', 'TreemapChart', 'SunburstChart'],
+    components: ['GridComponent', 'TooltipComponent', 'LegendComponent', 'TitleComponent', 'DataZoomComponent', 'MarkLineComponent', 'MarkPointComponent', 'GraphicComponent']
   },
 
   vite: {

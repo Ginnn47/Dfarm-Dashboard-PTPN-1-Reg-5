@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import {
   Plant03Icon,
   Leaf01Icon,
@@ -24,6 +24,10 @@ import {
   ArrowDown01Icon,
 } from '@hugeicons/core-free-icons'
 import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
+import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
+import FilterGlobal, { type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
+import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
+import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
 import { computed, ref } from 'vue'
 import { formatNumberCompact } from '~/utils/formatters'
 import {
@@ -84,6 +88,28 @@ const {
 } = useProductionDashboard(filters)
 
 const allMonthlyData = computed(() => aggregateMonthly(filteredRecords.value))
+const productionFilterFields = computed<FilterField[]>(() => [
+  { id: 'tahun', kind: 'dropdown', label: 'Tahun', value: filters.value.tahun, options: [{ value: '', label: 'Semua Tahun' }, ...yearOptions.value] },
+  { id: 'range', kind: 'range', label: 'Rentang Analisis', preset: filters.value.rentangPreset || 'ytd', startMonth: Number(filters.value.bulanAwal || filters.value.bulan || 1), endMonth: Number(filters.value.bulanAkhir || filters.value.bulan || 12), maxMonth: 12 },
+  { id: 'komoditas', kind: 'dropdown', label: 'Komoditas', value: filters.value.komoditas, options: [{ value: '', label: 'Semua Komoditas' }, ...commodityOptions.value] },
+  { id: 'kebun', kind: 'dropdown', label: 'Kebun', value: filters.value.kebun, options: [{ value: '', label: 'Semua Kebun' }, ...estateOptions.value] },
+  { id: 'afdeling', kind: 'dropdown', label: 'Afdeling', value: filters.value.afdeling, options: [{ value: '', label: 'Semua Afdeling' }, ...afdelingOptions.value] },
+  { id: 'tahunTanam', kind: 'dropdown', label: 'Tahun Tanam', value: filters.value.tahunTanam, options: [{ value: '', label: 'Semua TT' }, ...plantingYearOptions.value] },
+])
+const hasProductionFilters = computed(() => Boolean(filters.value.tahun || filters.value.komoditas || filters.value.kebun || filters.value.afdeling || filters.value.tahunTanam || filters.value.rentangPreset !== 'ytd' || filters.value.bulanAwal !== '1' || filters.value.bulanAkhir !== '12'))
+function changeProductionFilter(id: string, value: string) {
+  filters.value = { ...filters.value, [id]: value }
+}
+function changeProductionRange(_id: string, value: { preset: ProductionDashboardFilters['rentangPreset']; startMonth: number; endMonth: number }) {
+  filters.value = { ...filters.value, bulan: '', rentangPreset: value.preset, bulanAwal: String(value.startMonth), bulanAkhir: String(value.endMonth) }
+}
+const productionKpiItems = computed<MetricCardItem[]>(() => [
+  { id: 'actual', label: 'Total Produksi', icon: BoxesIcon, tone: 'emerald', value: metrics.value.totalActual, unit: 'Kg', trend: rkapDifferencePercent.value, trendLabel: 'vs RKAP', status: metrics.value.variance != null && metrics.value.variance >= 0 ? 'positive' : 'negative', context: 'Realisasi pada konteks filter' },
+  { id: 'rkap', label: 'RKAP Produksi', icon: MoneyBag02Icon, tone: 'emerald', value: metrics.value.totalRkap, unit: 'Kg', status: 'neutral', context: 'Rencana pada konteks yang sama' },
+  { id: 'achievement', label: 'Pencapaian', icon: Target01Icon, tone: 'emerald', value: metrics.value.achievement == null ? null : `${metrics.value.achievement.toFixed(1).replace('.', ',')}%`, empty: metrics.value.achievement == null, status: (metrics.value.achievement || 0) >= 100 ? 'positive' : 'warning', context: 'Realisasi / RKAP' },
+  { id: 'variance', label: 'Selisih', icon: GitCompareIcon, tone: 'emerald', value: metrics.value.variance, unit: 'Kg', empty: metrics.value.variance == null, status: (metrics.value.variance || 0) >= 0 ? 'positive' : 'negative', context: 'Realisasi - RKAP' },
+  { id: 'productivity', label: 'Produktivitas (Protas)', icon: Plant03Icon, tone: 'emerald', value: metrics.value.productivity, unit: 'Kg/Ha', empty: metrics.value.productivity == null, status: 'positive', context: 'Rasio realisasi / luas; satuan sumber tidak tercantum' },
+])
 
 const productionRangeLabel = computed(() => {
   const start = productionMonthOptions[selectedRange.value.start - 1]?.label || ''
@@ -157,58 +183,15 @@ useDashboardEntranceAnimation(pageContainer, {
 
 <template>
   <div ref="pageContainer" class="space-y-7 pb-10">
-    <!-- Header Section -->
-    <header data-animate-section class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <!-- Breadcrumbs -->
-        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs font-semibold text-slate-400 mb-1.5">
-          <NuxtLink to="/production" class="text-sky-600 hover:text-sky-700 transition-colors flex items-center gap-1 font-bold">
-            <HugeiconsIcon :icon="Leaf01Icon" :size="14" />
-            <span>Production</span>
-          </NuxtLink>
-          <span class="text-slate-300">/</span>
-          <span class="text-sky-600 font-bold">Production Monitoring</span>
-        </nav>
-
-        <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-950">
-          Production Monitoring
-        </h1>
-        <p class="mt-1 text-xs sm:text-sm text-slate-500 max-w-3xl leading-relaxed">
-          Monitor produksi, pencapaian RKAP, dan produktivitas berdasarkan periode, komoditas, kebun, dan tahun tanam.
-        </p>
-      </div>
-
-      <!-- Active Source Information & Link to Data Source -->
-      <div class="flex flex-col items-start sm:items-end justify-center gap-2 sm:gap-2.5 shrink-0">
-        <NuxtLink
-          to="/data-source"
-          class="inline-flex items-center gap-2 rounded-xl border border-sky-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-sky-600 hover:bg-sky-50 transition-colors shadow-2xs"
-          title="Kelola Data Source"
-        >
-          <HugeiconsIcon :icon="Database01Icon" :size="14" class="text-sky-600" />
-          <span>Kelola Data Source</span>
-          <HugeiconsIcon :icon="ArrowUpRight01Icon" :size="14" class="text-sky-600" />
-        </NuxtLink>
-
-        <div
-          class="inline-flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-1.5 text-xs text-emerald-800 shadow-2xs"
-          role="status"
-          aria-label="Status sumber data"
-        >
-          <span
-            class="size-2 rounded-full shrink-0"
-            :class="activeSourceMeta.connectionStatus === 'connected' && activeSourceMeta.dataStatus !== 'invalid' ? 'bg-emerald-500' : activeSourceMeta.connectionStatus === 'failed' || activeSourceMeta.dataStatus === 'invalid' ? 'bg-rose-500' : 'bg-amber-500 animate-pulse'"
-            aria-hidden="true"
-          />
-          <span class="font-bold">{{ activeSourceId === 'google-sheets' ? 'sheets' : 'DataDev' }}</span>
-          <span class="text-emerald-300">|</span>
-          <HugeiconsIcon :icon="File01Icon" :size="14" class="text-emerald-700 shrink-0" />
-          <span class="font-medium text-emerald-950 truncate max-w-[260px]">
-            {{ activeSourceMeta.workbook || (activeSourceId === 'google-sheets' ? 'Spreadsheet Produksi' : 'Data Produksi 2026.xlsx') }}
-          </span>
-        </div>
-      </div>
-    </header>
+    <HeaderGlobal data-animate-section
+      :breadcrumbs="[{ label: 'Production', to: '/production', icon: Leaf01Icon }, { label: 'Production Monitoring' }]"
+      title="Production Monitoring"
+      source-link="/data-source" source-link-label="Pusat Data Source" tone="emerald"
+      :source-name="activeSourceId === 'google-sheets' ? 'sheets' : 'DataDev'"
+      :source-detail="activeSourceId === 'google-sheets' ? 'Spreadsheets Tahun Tanam' : activeSourceMeta.workbook || 'Data Produksi 2026.xlsx'"
+      :source-tone="activeSourceId !== 'google-sheets' ? 'neutral' : isLoading ? 'warning' : activeSourceMeta.connectionStatus === 'failed' || activeSourceMeta.dataStatus === 'invalid' || activeSourceMeta.dataStatus === 'error' ? 'error' : activeSourceMeta.connectionStatus === 'connected' && activeSourceMeta.dataStatus === 'success' ? 'success' : 'warning'"
+      :updated-at="activeSourceId === 'google-sheets' ? activeSourceMeta.lastSuccessful || activeSourceMeta.lastUpdated : null"
+      :source-loading="isLoading" />
 
     <!-- Remote source loading state -->
     <DataLoadingState
@@ -251,32 +234,16 @@ useDashboardEntranceAnimation(pageContainer, {
 
     <!-- FULL PHASE 2.6 DASHBOARD (RENDERED WHEN SOURCE IS AVAILABLE) -->
     <template v-else>
-      <DashboardProdProductionFilterBar
-        data-animate-section
-        v-model="filters"
-        :tahun-options="yearOptions"
-        :bulan-options="productionMonthOptions"
-        :komoditas-options="commodityOptions"
-        :kebun-options="estateOptions"
-        :afdeling-options="afdelingOptions"
-        :tahun-tanam-options="plantingYearOptions"
-        :record-count="filteredRecords.length"
-        show-tahun-tanam
-        @reset="resetProductionFilters"
-      />
+      <FilterGlobal data-animate-section :fields="productionFilterFields" :show-reset="hasProductionFilters" :loading="isLoading" tone="emerald"
+        :status-text="`${filteredRecords.length.toLocaleString('id-ID')} Record Detail`"
+        @change="changeProductionFilter" @range-change="changeProductionRange" @reset="resetProductionFilters" />
 
       <section data-animate-section aria-labelledby="metric-summary">
         <div class="mb-4 flex items-end justify-between gap-4">
           <div><p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Ringkasan</p><h2 id="metric-summary" class="mt-1 text-xl font-bold text-slate-900">Kondisi produksi</h2></div>
           <p class="text-xs font-medium text-slate-500">Rentang: {{ productionRangeLabel }} {{ filters.tahun || '(Semua Tahun)' }}</p>
         </div>
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <DashboardReusableMetricCard label="Total Produksi" :icon="BoxesIcon" tone="emerald" :value="metrics.totalActual" unit="Kg" :trend="rkapDifferencePercent" trend-label="vs RKAP" :status="metrics.variance != null && metrics.variance >= 0 ? 'positive' : 'negative'" context="Realisasi pada konteks filter" />
-          <DashboardReusableMetricCard label="RKAP Produksi" :icon="MoneyBag02Icon" tone="emerald" :value="metrics.totalRkap" unit="Kg" status="neutral" context="Rencana pada konteks yang sama" />
-          <DashboardReusableMetricCard label="Pencapaian" :icon="Target01Icon" tone="emerald" :value="metrics.achievement == null ? null : `${metrics.achievement.toFixed(1).replace('.', ',')}%`" :empty="metrics.achievement == null" :status="(metrics.achievement || 0) >= 100 ? 'positive' : 'warning'" context="Realisasi / RKAP" />
-          <DashboardReusableMetricCard label="Selisih" :icon="GitCompareIcon" tone="emerald" :value="metrics.variance" unit="Kg" :empty="metrics.variance == null" :status="(metrics.variance || 0) >= 0 ? 'positive' : 'negative'" context="Realisasi - RKAP" />
-          <DashboardReusableMetricCard label="Produktivitas (Protas)" :icon="Plant03Icon" tone="emerald" :value="metrics.productivity" unit="Kg/Ha" :empty="metrics.productivity == null" status="positive" context="Rasio realisasi / luas; satuan sumber tidak tercantum" />
-        </div>
+        <MetricCardGrid :items="productionKpiItems" aria-label="Production KPI" />
       </section>
            <!-- Production Data Stream as passive attention layer -->
       <section data-animate-section aria-label="Production stream ticker">

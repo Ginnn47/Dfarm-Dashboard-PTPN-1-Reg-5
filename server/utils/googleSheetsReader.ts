@@ -42,7 +42,23 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500
 }
 
-function errorForStatus(status: number, cause?: unknown): ProductionApiError {
+function hasInsufficientSheetsScope(body: string): boolean {
+  try {
+    const payload = JSON.parse(body) as { error?: { details?: Array<{ reason?: string }> } }
+    return payload.error?.details?.some((detail) => detail.reason === 'ACCESS_TOKEN_SCOPE_INSUFFICIENT') === true
+  } catch {
+    return false
+  }
+}
+
+function errorForStatus(status: number, insufficientScope = false): ProductionApiError {
+  if (status === 403 && insufficientScope) {
+    return new ProductionApiError(
+      'SOURCE_AUTH_FAILED',
+      'Token Google tidak memiliki izin baca Sheets (scope spreadsheets.readonly). Perbarui kredensial ADC.',
+      { statusCode: 502 },
+    )
+  }
   const mapping: Record<number, { code: ProductionApiErrorCode; statusCode: number; retryable: boolean }> = {
     401: { code: 'SOURCE_AUTH_FAILED', statusCode: 502, retryable: false },
     403: { code: 'SOURCE_ACCESS_DENIED', statusCode: 502, retryable: false },
@@ -58,7 +74,6 @@ function errorForStatus(status: number, cause?: unknown): ProductionApiError {
   return new ProductionApiError(selected.code, toSafeUpstreamMessage(status), {
     statusCode: selected.statusCode,
     retryable: selected.retryable,
-    cause,
   })
 }
 
@@ -176,7 +191,7 @@ export class GoogleSheetsReader {
         const response = await this.fetchWithTimeout(endpoint, accessToken)
         if (!response.ok) {
           const rawErr = await response.text().catch(() => '')
-          const mapped = errorForStatus(response.status, new Error(rawErr))
+          const mapped = errorForStatus(response.status, hasInsufficientSheetsScope(rawErr))
           if (mapped.retryable && attempt < this.options.maxRetries) {
             attempt++
             await this.options.sleep(this.options.retryDelayMs)
