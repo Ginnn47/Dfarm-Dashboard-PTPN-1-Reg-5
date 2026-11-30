@@ -77,11 +77,11 @@ const segmentPayload = computed(() => {
 
 // Color Palette: Ocean Earthy Glow
 const OCEAN_EARTHY_GLOW = [
-  '#2A9D8F', // Top 1: Persian Green / Teal
-  '#287271', // Top 2: Pine Teal
-  '#E9C46A', // Top 3: Saffron Gold
-  '#8AB17D', // Top 4: Sage Green
-  '#F4A261', // Top 5: Sandy Earth Orange
+  '#2A9D8F', 
+  '#287271', 
+  '#E9C46A', 
+  '#8AB17D', 
+  '#F4A261', 
   '#F0E3D8',
 ]
 

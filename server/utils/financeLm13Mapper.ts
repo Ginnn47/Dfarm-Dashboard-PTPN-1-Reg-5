@@ -159,6 +159,17 @@ export function resolveEstateInfo(rawName: string): {
   const isRegional = upper.includes('REGIONAL 5') || upper === 'REG5'
   const isSpecial = upper.includes('KLJ') && upper.includes('BLW')
 
+  // The cumulative header adds estate codes after this allocation's name.
+  // Resolve it before fuzzy estate aliases such as BLW can claim the label.
+  if (isSpecial) {
+    return {
+      code: 'ALLOC_KLJ_BLW',
+      name: 'Depre Pbk KLJ & BLW',
+      isRegionalConsolidated: false,
+      isSpecialAllocation: true,
+    }
+  }
+
   if (ESTATE_MAP[upper]) {
     return {
       code: ESTATE_MAP[upper].code,
@@ -323,33 +334,38 @@ export function detectLm13Columns(grid: unknown[][]): Lm13EstateColumn[] {
     cumulativeStartCol = Math.min(52, Math.floor(row2.length / 2))
   }
 
-  // Find monthly estate triads
+  // The Arabica depreciation allocation has one REAL column, immediately
+  // followed by Kertowono's own REAL/RKAP/% columns.
   const monthlyEstates: Array<{ name: string; real: number; rkap: number; pct: number }> = []
   let c = 2 // start at col C (index 2)
   while (c < cumulativeStartCol && c < row2.length) {
     const estateLabel = getLm13CellString(row2, c)
     if (estateLabel && !estateLabel.toUpperCase().includes('BULAN') && !estateLabel.toUpperCase().includes('BEBAN')) {
       const realIdx = c
-      const rkapIdx = c + 1
-      const pctIdx = c + 2
+      const standaloneAllocation = resolveEstateInfo(estateLabel).isSpecialAllocation
+        && getLm13CellString(row3, c + 1).toUpperCase() !== 'RKAP'
+      const rkapIdx = standaloneAllocation ? -1 : c + 1
+      const pctIdx = standaloneAllocation ? -1 : c + 2
       monthlyEstates.push({ name: estateLabel, real: realIdx, rkap: rkapIdx, pct: pctIdx })
-      c += 3
+      c += standaloneAllocation ? 1 : 3
     } else {
       c++
     }
   }
 
-  // Find cumulative estate triads
+  // Apply the same column shape on the cumulative side.
   const cumulativeEstates: Array<{ name: string; real: number; rkap: number; pct: number }> = []
   c = cumulativeStartCol
   while (c < row2.length) {
     const estateLabel = getLm13CellString(row2, c)
     if (estateLabel && !estateLabel.toUpperCase().includes('BULAN') && !estateLabel.toUpperCase().includes('BEBAN')) {
       const realIdx = c
-      const rkapIdx = c + 1
-      const pctIdx = c + 2
+      const standaloneAllocation = resolveEstateInfo(estateLabel).isSpecialAllocation
+        && getLm13CellString(row3, c + 1).toUpperCase() !== 'RKAP'
+      const rkapIdx = standaloneAllocation ? -1 : c + 1
+      const pctIdx = standaloneAllocation ? -1 : c + 2
       cumulativeEstates.push({ name: estateLabel, real: realIdx, rkap: rkapIdx, pct: pctIdx })
-      c += 3
+      c += standaloneAllocation ? 1 : 3
     } else {
       c++
     }
@@ -360,17 +376,10 @@ export function detectLm13Columns(grid: unknown[][]): Lm13EstateColumn[] {
   for (const mEstate of monthlyEstates) {
     const info = resolveEstateInfo(mEstate.name)
     // Find matching cumulative
-    let matchingCum = cumulativeEstates.find((cum) => {
+    const matchingCum = cumulativeEstates.find((cum) => {
       const cumInfo = resolveEstateInfo(cum.name)
       return cumInfo.code === info.code
     })
-
-    if (!matchingCum && cumulativeEstates.length > 0) {
-      const mIdx = monthlyEstates.indexOf(mEstate)
-      if (mIdx >= 0 && mIdx < cumulativeEstates.length) {
-        matchingCum = cumulativeEstates[mIdx]
-      }
-    }
 
     result.push({
       estateName: info.name,
@@ -380,7 +389,10 @@ export function detectLm13Columns(grid: unknown[][]): Lm13EstateColumn[] {
       monthly: { real: mEstate.real, rkap: mEstate.rkap, pct: mEstate.pct },
       cumulative: matchingCum
         ? { real: matchingCum.real, rkap: matchingCum.rkap, pct: matchingCum.pct }
-        : { real: mEstate.real, rkap: mEstate.rkap, pct: mEstate.pct },
+        : cumulativeEstates.length < monthlyEstates.length
+          && monthlyEstates.indexOf(mEstate) >= cumulativeEstates.length
+          ? { real: mEstate.real, rkap: mEstate.rkap, pct: mEstate.pct }
+          : { real: -1, rkap: -1, pct: -1 },
     })
   }
 

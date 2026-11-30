@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { FinanceCashCostData, FinanceSummaryData } from '../shared/api/finance.ts'
 import {
-  buildContributionModel, contributionSegments, formatContributionTooltip, preferredSubset,
+  buildContributionModel, contributionSegments, preferredSubset,
   COMMODITY_COLORS, ESTATE_SEEDS, type ContributionColorRegistry,
 } from '../app/utils/financeContributionDonut.ts'
 
@@ -41,9 +41,6 @@ test('regional and estate shares preserve signs and reconcile to the API net', (
   assert.equal(lossSectors[0]?.value, 20)
   assert.equal(lossSectors[0]?.real, -20)
   assert.equal(bulk.estates.find((estate) => estate.real === -20)?.negativeShare, 100)
-  assert.match(formatContributionTooltip(model, lossSectors[0]!, 'Oktober 2026', 'negative'), /-Rp 20/)
-  assert.doesNotMatch(formatContributionTooltip(model, lossSectors[0]!, 'Oktober 2026', 'negative'), /Porsi|Dasar porsi|Periode/)
-  assert.match(formatContributionTooltip(model, contributionSegments(model, null, 'positive')[0]!, 'Oktober 2026', 'positive'), /Porsi positif/)
 })
 
 test('commodity and estate colors remain stable when financial values and API order change', () => {
@@ -104,9 +101,11 @@ test('cash cost negative adjustment remains signed; zero and missing values make
   const adjustment = contributionSegments(model, 'karet', 'negative')[0]!
   assert.equal(adjustment.value, 10)
   assert.equal(adjustment.real, -10)
-  assert.match(formatContributionTooltip(model, adjustment, 'Oktober 2026', 'negative'), /-Rp 10/)
-  assert.doesNotMatch(formatContributionTooltip(model, adjustment, 'Oktober 2026', 'negative'), /Porsi|RKAP|Dasar porsi/)
   assert.equal(contributionSegments(model, 'karet', 'positive').length, 1)
   assert.equal(buildContributionModel('cost', summary(null, []), cost, 'all', false).netTotal, null)
   assert.equal(buildContributionModel('profit', summary(null, []), null).state, 'unavailable')
+  const partial = buildContributionModel('profit', summary(null, [profitCommodity('karet', 100, [['7K01', 100]])]), null)
+  assert.equal(partial.state, 'partial')
+  assert.equal(partial.netTotal, null)
+  assert.equal(contributionSegments(partial, null, 'positive').length, 1)
 })

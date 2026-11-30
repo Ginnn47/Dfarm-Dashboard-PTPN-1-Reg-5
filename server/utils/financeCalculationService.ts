@@ -27,12 +27,22 @@ import type {
   FinanceCashCostMonthlySeriesItem,
   FinanceSummaryKpi,
   FinanceCommoditySummaryItem,
+  FinanceEstateFinancialStripItem,
   FinanceMonthlyTrendItem,
+  FinanceProfitComposition,
+  FinanceProfitLossData,
+  FinanceProfitLossComparisonValue,
+  FinanceProfitLossMetricValues,
+  FinanceProfitLossMonthlyMetric,
+  FinanceProfitLossRow,
+  FinanceProfitLossWaterfallStep,
+  FinanceProfitabilityMatrixItem,
   FinancePeriodBasis,
-  FINANCE_COMMODITY_LIST,
 } from '../../shared/api/finance.ts'
+import { FINANCE_COMMODITY_LIST } from '../../shared/api/finance.ts'
 import type { Lm13EstateMonthRecord, Lm13CostBreakdown } from './financeLm13Mapper.ts'
 import type { EvaDataset, EvaProfitCutoff } from './financeEvaMapper.ts'
+import { evaRkapEstateIdentity, grossProfitCutoffStatus } from './financeEvaMapper.ts'
 
 const PROFIT_COMMODITIES: FinanceCommodity[] = ['karet', 'teh', 'robusta', 'arabika', 'edelweis', 'bulk']
 
@@ -47,55 +57,62 @@ export function aggregateProfitCutoff(
   lm13Records: Lm13EstateMonthRecord[],
   month: number,
   selectedCommodity: FinanceCommodity | 'all',
+  grossCutoffs: EvaProfitCutoff[] = cutoffs,
+  expectedCommodities: FinanceCommodity[] = PROFIT_COMMODITIES,
+  estateScoped = false,
 ): Pick<FinanceMonthlyTrendItem,
   'grossProfitReal' | 'profitBeforeTaxReal' | 'grossProfitPerHaReal' | 'profitBeforeTaxPerHaReal'
-  | 'profitStatus' | 'profitPerHaStatus' | 'profitSourceSheets' | 'profitSourceWarnings' | 'profitReportingBasis'> {
-  const commodities = selectedCommodity === 'all' ? PROFIT_COMMODITIES : [selectedCommodity]
-  const sources = commodities.map((commodity) => cutoffs.find((item) => item.month === month && item.commodity === commodity))
-  const present = sources.filter((item): item is EvaProfitCutoff => Boolean(item))
+  | 'grossProfitStatus' | 'profitStatus' | 'profitPerHaStatus' | 'profitSourceSheets' | 'profitSourceWarnings' | 'profitReportingBasis'> {
+  const commodities = selectedCommodity === 'all' ? expectedCommodities : [selectedCommodity]
+  const selectedGross = commodities.map((commodity) => grossCutoffs.find((item) => item.month === month && item.commodity === commodity))
+  const selectedPbt = commodities.map((commodity) => cutoffs.find((item) => item.month === month && item.commodity === commodity))
+  const present = selectedGross.filter((item): item is EvaProfitCutoff => Boolean(item))
   const sourceSheets = [...new Set(present.map((item) => item.sourceSheet))]
-  const sourceWarnings = [...new Set(present.flatMap((item) => item.warnings ?? []))]
-  const empty = {
-    grossProfitReal: null, profitBeforeTaxReal: null,
-    grossProfitPerHaReal: null, profitBeforeTaxPerHaReal: null,
-    profitStatus: (present.length ? 'partial' : 'unavailable') as FinanceDataStatus,
-    profitPerHaStatus: (present.length ? 'partial' : 'unavailable') as FinanceDataStatus,
-    profitSourceSheets: sourceSheets,
-    profitSourceWarnings: sourceWarnings,
-    profitReportingBasis: 'cumulative' as const,
+  const sourceWarnings = [...new Set(present.flatMap((item) => item.grossProfitWarnings ?? item.warnings ?? []))]
+  const validRecords = (sources: Array<EvaProfitCutoff | undefined>, metric: 'grossProfit' | 'profitBeforeTax') => {
+    if (sources.length !== commodities.length || sources.some((item) => {
+      if (!item || (estateScoped && item.records.length !== 1)) return true
+      const status = metric === 'grossProfit' ? grossProfitCutoffStatus(item) : item.status
+      return status !== 'complete' && !(estateScoped && status === 'partial')
+    })) return null
+    const records = sources.flatMap((item) => item!.records.map((record) => ({ ...record, commodity: item!.commodity })))
+    return records.length && records.every((record) => record[metric] !== null && Number.isFinite(record[metric])) ? records : null
   }
-  // An incomplete commodity must not be silently omitted from a regional total.
-  if (present.length !== commodities.length || present.some((item) => item.status !== 'complete')) return empty
-  const records = present.flatMap((item) => item.records.map((record) => ({ ...record, commodity: item.commodity })))
-  if (!records.length) return empty
-  if (records.some((item) => item.grossProfit === null || item.profitBeforeTax === null)) return empty
-  const grossProfitReal = records.reduce((sum, item) => sum + item.grossProfit!, 0)
-  const profitBeforeTaxReal = records.reduce((sum, item) => sum + item.profitBeforeTax!, 0)
-
-  let areaTotal = 0
-  let areaComplete = true
-  const estateKeys = new Set<string>()
-  for (const item of records) {
-    const estateKey = `${item.commodity}|${item.estateName.toUpperCase().replace(/[^A-Z0-9]/g, '')}`
-    if (estateKeys.has(estateKey)) { areaComplete = false; break }
-    estateKeys.add(estateKey)
-    let area = item.areaHa
-    if (area === null && month <= 8) {
-      const matches = lm13Records.filter((candidate) => candidate.month === month
-        && candidate.commodity === item.commodity
-        && sameEstateName(candidate.estateName, item.estateName)
-        && !candidate.isRegionalConsolidated && !candidate.isSpecialAllocation)
-      area = matches.length === 1 ? matches[0]!.monthly.real.arealHa : null
+  const grossRecords = validRecords(selectedGross, 'grossProfit')
+  const pbtRecords = validRecords(selectedPbt, 'profitBeforeTax')
+  const grossProfitReal = grossRecords ? grossRecords.reduce((sum, item) => sum + item.grossProfit!, 0) : null
+  const profitBeforeTaxReal = pbtRecords ? pbtRecords.reduce((sum, item) => sum + item.profitBeforeTax!, 0) : null
+  const areaTotal = (records: typeof grossRecords): number | null => {
+    if (!records) return null
+    let total = 0
+    const estateKeys = new Set<string>()
+    for (const item of records) {
+      const key = `${item.commodity}|${item.estateName.toUpperCase().replace(/[^A-Z0-9]/g, '')}`
+      if (estateKeys.has(key)) return null
+      estateKeys.add(key)
+      let area = item.areaHa
+      if (area === null && month <= 8) {
+        const matches = lm13Records.filter((candidate) => candidate.month === month
+          && candidate.commodity === item.commodity && sameEstateName(candidate.estateName, item.estateName)
+          && !candidate.isRegionalConsolidated && !candidate.isSpecialAllocation)
+        area = matches.length === 1 ? matches[0]!.monthly.real.arealHa : null
+      }
+      if (area === null || area <= 0) return null
+      total += area
     }
-    if (area === null || area <= 0) { areaComplete = false; break }
-    areaTotal += area
+    return total > 0 ? total : null
   }
+  const grossArea = areaTotal(grossRecords)
+  const pbtArea = areaTotal(pbtRecords)
   return {
     grossProfitReal, profitBeforeTaxReal,
-    grossProfitPerHaReal: areaComplete && areaTotal > 0 ? grossProfitReal / areaTotal : null,
-    profitBeforeTaxPerHaReal: areaComplete && areaTotal > 0 ? profitBeforeTaxReal / areaTotal : null,
-    profitStatus: sourceWarnings.length ? 'partial' : 'complete',
-    profitPerHaStatus: areaComplete && areaTotal > 0 && !sourceWarnings.length ? 'complete' : 'partial',
+    grossProfitPerHaReal: grossProfitReal !== null && grossArea !== null ? grossProfitReal / grossArea : null,
+    profitBeforeTaxPerHaReal: profitBeforeTaxReal !== null && pbtArea !== null ? profitBeforeTaxReal / pbtArea : null,
+    grossProfitStatus: grossProfitReal === null ? present.length ? 'partial' : 'unavailable'
+      : sourceWarnings.length || selectedGross.some((item) => grossProfitCutoffStatus(item) === 'partial') ? 'partial' : 'complete',
+    profitStatus: profitBeforeTaxReal === null ? selectedPbt.some(Boolean) ? 'partial' : 'unavailable'
+      : selectedPbt.some((item) => item?.status === 'partial' || item?.warnings?.length) ? 'partial' : 'complete',
+    profitPerHaStatus: grossArea !== null && pbtArea !== null && !sourceWarnings.length ? 'complete' : 'partial',
     profitSourceSheets: sourceSheets,
     profitSourceWarnings: sourceWarnings,
     profitReportingBasis: 'cumulative',
@@ -271,6 +288,309 @@ export function buildMetricComparison(
     variance,
     achievementPercent,
     status,
+  }
+}
+
+/** Compare the amounts actually observed for Profit & Loss, while retaining coverage status. */
+export function buildProfitLossObservedComparison(
+  real: number | null,
+  rkap: number | null,
+  complete: boolean,
+  comparable = true,
+): FinanceProfitLossComparisonValue {
+  const validReal = real !== null && Number.isFinite(real)
+  const validRkap = rkap !== null && Number.isFinite(rkap)
+  const actual = validReal ? real : null
+  const plan = validRkap ? rkap : null
+  const comparison = buildMetricComparison(actual, plan)
+  const hasPositiveBudget = plan !== null && plan > 0
+  return {
+    ...comparison,
+    variance: comparable ? comparison.variance : null,
+    achievementPercent: comparable && actual !== null && hasPositiveBudget ? comparison.achievementPercent : null,
+    variancePercent: comparable && actual !== null && plan !== null && plan > 0 ? (actual - plan) / plan * 100 : null,
+    status: actual === null && plan === null ? 'unavailable' : complete ? 'complete' : 'partial',
+  }
+}
+
+function bridgeMetric(
+  left: FinanceMetricComparison,
+  right: FinanceMetricComparison,
+): FinanceMetricComparison {
+  const real = left.real === null || right.real === null ? null : left.real - right.real
+  const rkap = left.rkap === null || right.rkap === null ? null : left.rkap - right.rkap
+  return buildMetricComparison(real, rkap)
+}
+
+function profitLossRow(
+  id: string,
+  label: string,
+  group: FinanceProfitLossRow['group'],
+  metric: FinanceMetricComparison,
+  source: FinanceProfitLossRow['source'],
+  level: FinanceProfitLossRow['level'],
+  note?: string,
+): FinanceProfitLossRow {
+  return { id, label, group, metric, source, level, contributionPercent: null, ...(note ? { note } : {}) }
+}
+
+type ProfitMatrixContext = {
+  cutoffs: EvaProfitCutoff[]
+  commodityPlans?: Map<FinanceCommodity, Record<number, number | null>>
+  estatePlans?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  period: number
+  startMonth: number
+  basis: FinancePeriodBasis
+  estateScoped: boolean
+  selectedCommodity: FinanceCommodity | 'all'
+}
+
+/** PBT history uses independently validated cumulative EVA observations. */
+function buildProfitabilityMatrix(
+  commodities: FinanceCommoditySummaryItem[],
+  estates: FinanceEstateFinancialStripItem[],
+  context: ProfitMatrixContext,
+): FinanceProfitabilityMatrixItem[] {
+  const { cutoffs, period, startMonth, basis, estateScoped } = context
+  const cutoffAt = (commodity: FinanceCommodity, month: number) =>
+    cutoffs.find((item) => item.commodity === commodity && item.month === month)
+  const realAt = (commodity: FinanceCommodity, month: number, estateCode?: string): number | null => {
+    const cutoff = cutoffAt(commodity, month)
+    if (!cutoff || cutoff.status === 'unavailable') return null
+    const records = estateCode
+      ? cutoff.records.filter((record) => record.estateCode === estateCode)
+      : cutoff.records
+    if (!records.length || (estateCode && records.length !== 1)
+      || (!estateCode && cutoff.status !== 'complete' && !estateScoped)
+      || records.some((record) => record.profitBeforeTax === null || !Number.isFinite(record.profitBeforeTax))) return null
+    return records.reduce((sum, record) => sum + record.profitBeforeTax!, 0)
+  }
+  const planAt = (commodity: FinanceCommodity, month: number, estateName?: string): number | null => {
+    const values = estateName
+      ? context.estatePlans?.get(commodity)?.get(evaRkapEstateIdentity(estateName))
+      : context.commodityPlans?.get(commodity)
+    if (!values) return null
+    let sum = 0
+    for (let current = 1; current <= month; current++) {
+      const value = values[current]
+      if (value === null || value === undefined || !Number.isFinite(value)) return null
+      sum += value
+    }
+    return sum
+  }
+  const selectedValue = (at: (month: number) => number | null): number | null => {
+    const end = at(period)
+    const previousMonth = startMonth > 1 ? startMonth - 1 : basis === 'monthly' ? period - 1 : 0
+    if (!previousMonth) return end
+    const before = at(previousMonth)
+    return end === null || before === null ? null : end - before
+  }
+  const history = (commodity: FinanceCommodity, estateCode?: string) =>
+    Array.from({ length: period }, (_, index) => ({ month: index + 1, value: realAt(commodity, index + 1, estateCode) }))
+
+  return [
+    ...commodities.filter((item) => context.selectedCommodity === 'all'
+      || item.commodity === context.selectedCommodity).map((item) => {
+      const pbt = buildMetricComparison(
+        selectedValue((month) => realAt(item.commodity, month)),
+        selectedValue((month) => planAt(item.commodity, month)),
+      )
+      return {
+        id: `commodity-${item.commodity}`, label: item.commodityName,
+        kind: 'commodity' as const, commodity: item.commodity,
+        operatingProfit: item.operatingProfit, profitBeforeTax: pbt, netSales: item.netSales,
+        marginReal: calculateRatioPercent(pbt.real, item.netSales.real),
+        trend: history(item.commodity),
+      }
+    }),
+    ...estates.flatMap((estate) => estate.commodities.map((commodity) => {
+      const income = commodities.find((item) => item.commodity === commodity)?.estates
+        .find((item) => item.estateCode === estate.estateCode)
+      const netSales = income?.netSales ?? buildMetricComparison(null, null)
+      const pbt = buildMetricComparison(
+        selectedValue((month) => realAt(commodity, month, estate.estateCode)),
+        selectedValue((month) => planAt(commodity, month, estate.estateName)),
+      )
+      return {
+        id: `estate-${commodity}-${estate.estateCode}`, label: `${estate.estateName} · ${FINANCE_COMMODITY_LIST.find((item) => item.id === commodity)?.name ?? commodity}`,
+        kind: 'estate' as const, commodity,
+        operatingProfit: estate.operatingProfit, profitBeforeTax: pbt, netSales,
+        marginReal: calculateRatioPercent(pbt.real, netSales.real),
+        trend: history(commodity, estate.estateCode),
+      }
+    })),
+  ]
+}
+
+/**
+ * Builds the P&L presentation model from already validated EVA metrics.
+ * Bridge rows are explicitly marked as derived and are never treated as raw accounts.
+ */
+export function buildFinanceProfitLossData(input: {
+  kpi: FinanceSummaryKpi
+  commodities: FinanceCommoditySummaryItem[]
+  estateFinancialStrip: FinanceEstateFinancialStripItem[]
+  monthlyTrends: FinanceMonthlyTrendItem[]
+  profitComposition: FinanceProfitComposition
+  sourceWarnings: string[]
+  matrixContext?: ProfitMatrixContext
+}): FinanceProfitLossData {
+  const { kpi, commodities, estateFinancialStrip, monthlyTrends, sourceWarnings } = input
+  const profitComparison = (real: number | null, rkap: number | null): FinanceProfitLossComparisonValue => ({
+    ...buildMetricComparison(real, rkap),
+    variancePercent: real !== null && rkap !== null && rkap > 0 && Number.isFinite(real) && Number.isFinite(rkap)
+      ? ((real - rkap) / rkap) * 100 : null,
+  })
+  const subtract = (current: number | null, previous: number | null): number | null =>
+    current !== null && previous !== null ? current - previous : null
+  const subtractValues = (current: FinanceProfitLossMetricValues, previous: FinanceProfitLossMetricValues): FinanceProfitLossMetricValues => ({
+    netSales: profitComparison(subtract(current.netSales.real, previous.netSales.real), subtract(current.netSales.rkap, previous.netSales.rkap)),
+    grossProfit: profitComparison(subtract(current.grossProfit.real, previous.grossProfit.real), subtract(current.grossProfit.rkap, previous.grossProfit.rkap)),
+    operatingProfit: profitComparison(subtract(current.operatingProfit.real, previous.operatingProfit.real), subtract(current.operatingProfit.rkap, previous.operatingProfit.rkap)),
+    profitBeforeTax: profitComparison(subtract(current.profitBeforeTax.real, previous.profitBeforeTax.real), subtract(current.profitBeforeTax.rkap, previous.profitBeforeTax.rkap)),
+  })
+  const comparison = [
+    profitLossRow('net-sales', 'Penjualan Bersih', 'pendapatan', kpi.netSales, 'EVA', 1),
+    profitLossRow('gross-profit', 'Laba Kotor', 'subtotal', kpi.grossProfit, 'EVA', 0),
+    profitLossRow('operating-profit', 'Laba Operasional', 'subtotal', kpi.operatingProfit, 'EVA', 0),
+    profitLossRow('profit-before-tax', 'Laba Sebelum Pajak', 'subtotal', kpi.profitBeforeTax, 'EVA', 0),
+  ]
+  const reportingMonth = input.matrixContext?.period ?? 12
+  const startMonth = input.matrixContext?.startMonth ?? 1
+  const basis = input.matrixContext?.basis ?? 'cumulative'
+  const monthly: FinanceProfitLossMonthlyMetric[] = []
+  const cumulativeByMonth = new Map<number, FinanceProfitLossMetricValues>()
+  let previousPoint: Pick<FinanceMonthlyTrendItem,
+    'month' | 'grossProfitReal' | 'grossProfitRkap' | 'profitBeforeTaxReal' | 'profitBeforeTaxRkap'> | null = null
+  let runningSalesReal: number | null = 0
+  let runningSalesRkap: number | null = 0
+  let runningOperatingReal: number | null = 0
+  let runningOperatingRkap: number | null = 0
+  const trendByMonth = new Map(monthlyTrends.filter((item) => item.month >= 1 && item.month <= reportingMonth)
+    .map((item) => [item.month, item] as const))
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+  for (let month = 1; month <= reportingMonth; month++) {
+    const point = trendByMonth.get(month) ?? {
+      month, monthName: monthNames[month - 1] ?? String(month),
+      netSales: null, netSalesRkap: null, grossProfitReal: null, grossProfitRkap: null,
+      operatingProfit: null, operatingProfitRkap: null, profitBeforeTaxReal: null, profitBeforeTaxRkap: null,
+    }
+    const adjacent = previousPoint ? previousPoint.month === point.month - 1 : point.month === 1
+    const accumulate = (running: number | null, value: number | null): number | null =>
+      adjacent && running !== null && value !== null ? running + value : null
+    runningSalesReal = accumulate(runningSalesReal, point.netSales)
+    runningSalesRkap = accumulate(runningSalesRkap, point.netSalesRkap)
+    runningOperatingReal = accumulate(runningOperatingReal, point.operatingProfit)
+    runningOperatingRkap = accumulate(runningOperatingRkap, point.operatingProfitRkap)
+
+    const cumulativeValues: FinanceProfitLossMetricValues = {
+      netSales: profitComparison(runningSalesReal, runningSalesRkap),
+      grossProfit: profitComparison(point.grossProfitReal, point.grossProfitRkap),
+      operatingProfit: profitComparison(runningOperatingReal, runningOperatingRkap),
+      profitBeforeTax: profitComparison(point.profitBeforeTaxReal, point.profitBeforeTaxRkap),
+    }
+    const monthlyValues: FinanceProfitLossMetricValues = {
+      netSales: profitComparison(point.netSales, point.netSalesRkap),
+      grossProfit: profitComparison(
+        point.month === 1 ? point.grossProfitReal : adjacent ? subtract(point.grossProfitReal, previousPoint?.grossProfitReal ?? null) : null,
+        point.month === 1 ? point.grossProfitRkap : adjacent ? subtract(point.grossProfitRkap, previousPoint?.grossProfitRkap ?? null) : null,
+      ),
+      operatingProfit: profitComparison(point.operatingProfit, point.operatingProfitRkap),
+      profitBeforeTax: profitComparison(
+        point.month === 1 ? point.profitBeforeTaxReal : adjacent ? subtract(point.profitBeforeTaxReal, previousPoint?.profitBeforeTaxReal ?? null) : null,
+        point.month === 1 ? point.profitBeforeTaxRkap : adjacent ? subtract(point.profitBeforeTaxRkap, previousPoint?.profitBeforeTaxRkap ?? null) : null,
+      ),
+    }
+    const baseline = startMonth > 1 ? cumulativeByMonth.get(startMonth - 1) : null
+    const selectedValues = basis === 'monthly' && startMonth === 1 ? monthlyValues
+      : startMonth > 1 ? baseline ? subtractValues(cumulativeValues, baseline) : {
+        netSales: profitComparison(null, null), grossProfit: profitComparison(null, null),
+        operatingProfit: profitComparison(null, null), profitBeforeTax: profitComparison(null, null),
+      } : cumulativeValues
+    const summaryValues: FinanceProfitLossMetricValues = point.month === reportingMonth ? {
+      netSales: profitComparison(kpi.netSales.real, kpi.netSales.rkap),
+      grossProfit: profitComparison(kpi.grossProfit.real, kpi.grossProfit.rkap),
+      operatingProfit: profitComparison(kpi.operatingProfit.real, kpi.operatingProfit.rkap),
+      profitBeforeTax: profitComparison(kpi.profitBeforeTax.real, kpi.profitBeforeTax.rkap),
+    } : selectedValues
+    monthly.push({
+      month: point.month, monthName: point.monthName,
+      grossProfitRkapCoverage: 'grossProfitRkapCoverage' in point ? point.grossProfitRkapCoverage : undefined,
+      grossProfitRkapStatus: 'grossProfitRkapStatus' in point ? point.grossProfitRkapStatus : undefined,
+      monthlyValues, cumulativeValues, summaryValues,
+      netSales: buildMetricComparison(point.netSales, point.netSalesRkap),
+      grossProfit: buildMetricComparison(point.grossProfitReal, point.grossProfitRkap),
+      operatingProfit: buildMetricComparison(point.operatingProfit, point.operatingProfitRkap),
+      profitBeforeTax: buildMetricComparison(point.profitBeforeTaxReal, point.profitBeforeTaxRkap),
+    })
+    cumulativeByMonth.set(point.month, cumulativeValues)
+    previousPoint = point
+  }
+
+  const cogs = bridgeMetric(kpi.netSales, kpi.grossProfit)
+  const operatingExpense = bridgeMetric(kpi.grossProfit, kpi.operatingProfit)
+  const nonOperating = bridgeMetric(kpi.operatingProfit, kpi.profitBeforeTax)
+  const bridgeNote = 'Bridge turunan dari subtotal EVA canonical; bukan akun sumber terpisah.'
+  const expenseStructure = [
+    profitLossRow('cogs-bridge', 'Beban Pokok Penjualan', 'beban-pokok', cogs, 'EVA_BRIDGE', 1, bridgeNote),
+    profitLossRow('operating-expense-bridge', 'Beban Operasional Bersih', 'operasional', operatingExpense, 'EVA_BRIDGE', 1, bridgeNote),
+    profitLossRow('non-operating-bridge', 'Pos Non-Operasional Bersih', 'non-operasional', nonOperating, 'EVA_BRIDGE', 1, bridgeNote),
+  ]
+  const eligibleExpenseTotal = expenseStructure
+    .filter((row) => row.group !== 'non-operasional' && row.metric.real !== null && row.metric.real > 0)
+    .reduce((total, row) => total + row.metric.real!, 0)
+  for (const row of expenseStructure) {
+    if (eligibleExpenseTotal > 0 && row.metric.real !== null && row.metric.real > 0) {
+      row.contributionPercent = Math.round((row.metric.real / eligibleExpenseTotal) * 1000) / 10
+    }
+  }
+
+  const waterfall: FinanceProfitLossWaterfallStep[] = [
+    { id: 'sales', label: 'Penjualan Bersih', type: 'start', real: kpi.netSales.real, rkap: kpi.netSales.rkap, status: kpi.netSales.status, source: 'EVA' },
+    { id: 'cogs', label: 'Beban Pokok Penjualan', type: 'deduction', real: cogs.real === null ? null : -cogs.real, rkap: cogs.rkap === null ? null : -cogs.rkap, status: cogs.status, source: 'EVA_BRIDGE', note: bridgeNote },
+    { id: 'gross-profit', label: 'Laba Kotor', type: 'subtotal', real: kpi.grossProfit.real, rkap: kpi.grossProfit.rkap, status: kpi.grossProfit.status, source: 'EVA' },
+    { id: 'operating-expense', label: 'Beban Operasional Bersih', type: 'deduction', real: operatingExpense.real === null ? null : -operatingExpense.real, rkap: operatingExpense.rkap === null ? null : -operatingExpense.rkap, status: operatingExpense.status, source: 'EVA_BRIDGE', note: bridgeNote },
+    { id: 'operating-profit', label: 'Laba Operasional', type: 'subtotal', real: kpi.operatingProfit.real, rkap: kpi.operatingProfit.rkap, status: kpi.operatingProfit.status, source: 'EVA' },
+    { id: 'non-operating', label: 'Pos Non-Operasional Bersih', type: 'adjustment', real: nonOperating.real === null ? null : -nonOperating.real, rkap: nonOperating.rkap === null ? null : -nonOperating.rkap, status: nonOperating.status, source: 'EVA_BRIDGE', note: bridgeNote },
+    { id: 'profit-before-tax', label: 'Laba Sebelum Pajak', type: 'total', real: kpi.profitBeforeTax.real, rkap: kpi.profitBeforeTax.rkap, status: kpi.profitBeforeTax.status, source: 'EVA' },
+  ]
+
+  const matrix: FinanceProfitLossData['profitabilityMatrix'] = input.matrixContext
+    ? buildProfitabilityMatrix(commodities, estateFinancialStrip, input.matrixContext)
+    : commodities.map((item) => ({
+      id: `commodity-${item.commodity}`, label: item.commodityName, kind: 'commodity' as const,
+      commodity: item.commodity, operatingProfit: item.operatingProfit,
+      profitBeforeTax: buildMetricComparison(null, null), netSales: item.netSales,
+      marginReal: null, trend: [],
+    }))
+
+  const statement = [
+    comparison[0]!,
+    expenseStructure[0]!,
+    comparison[1]!,
+    expenseStructure[1]!,
+    comparison[2]!,
+    expenseStructure[2]!,
+    comparison[3]!,
+  ]
+  const status = comparison.some((row) => row.metric.real !== null)
+    ? comparison.every((row) => row.metric.real !== null) ? 'complete' : 'partial'
+    : 'unavailable'
+
+  return {
+    status,
+    comparison,
+    monthly,
+    waterfall,
+    expenseStructure,
+    profitabilityMatrix: matrix,
+    statement,
+    sourceWarnings: [
+      ...sourceWarnings,
+      ...(kpi.netSales.real === null && kpi.grossProfit.real !== null
+        ? ['Penjualan Bersih REAL belum tersedia pada cakupan ini; tahap awal dan bridge Beban Pokok tidak dapat digambar.'] : []),
+      'Rincian akun beban belum tersedia sebagai baris terpisah; panel beban memakai bridge subtotal EVA dan diberi label turunan.',
+    ],
   }
 }
 

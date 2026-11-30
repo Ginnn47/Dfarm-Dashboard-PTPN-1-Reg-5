@@ -1,5 +1,5 @@
 import type { FinanceCashCostData, FinanceCommodity, FinanceEstateMonthlyPoint, FinanceSummaryData } from '../../shared/api/finance.ts'
-import { formatPercent, formatRupiahFull } from './formatters.ts'
+import { formatRupiahFull } from './formatters.ts'
 
 export type ContributionMode = 'profit' | 'cost'
 export type ContributionSubset = 'positive' | 'negative'
@@ -62,6 +62,8 @@ export interface ContributionEstate {
   name: string
   real: number | null
   rkap: number | null
+  rkapStatus?: 'complete' | 'partial' | 'unavailable' | 'invalid'
+  rkapCoverage?: { observed: number; expected: number }
   achievementPercent: number | null
   isAdjustment: boolean
   color: string
@@ -111,7 +113,6 @@ export interface ContributionSegment {
 
 const numeric = (value: number | null | undefined): value is number => value !== null && value !== undefined && Number.isFinite(value)
 const normalized = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '')
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)
 
 function stableHash(key: string): number {
   let hash = 2166136261
@@ -157,6 +158,8 @@ interface RawEstate {
   name: string
   real: number | null
   rkap: number | null
+  rkapStatus?: 'complete' | 'partial' | 'unavailable' | 'invalid'
+  rkapCoverage?: { observed: number; expected: number }
   achievementPercent: number | null
   isAdjustment: boolean
   monthlyTrend: FinanceEstateMonthlyPoint[]
@@ -185,7 +188,8 @@ export function buildContributionModel(
       id: item.commodity, name: item.commodityName, real: item.real, rkap: item.rkap,
       achievementPercent: item.achievementPercent,
       estates: item.estates.map((estate) => ({ code: estate.estateCode, name: estate.estateName,
-        real: estate.real, rkap: estate.rkap, achievementPercent: estate.achievementPercent,
+        real: estate.real, rkap: estate.rkap, rkapStatus: estate.rkapStatus, rkapCoverage: estate.rkapCoverage,
+        achievementPercent: estate.achievementPercent,
         isAdjustment: false, monthlyTrend: estate.monthlyTrend ?? [] })),
     }))
     : !periodAvailable ? [] : (cost?.commodities ?? []).filter((item) => filter === 'all' || item.commodity === filter).map((item) => ({
@@ -236,7 +240,8 @@ export function buildContributionModel(
   }
   const difference = numeric(netTotal) && available.length === commodities.length
     ? netTotal - available.reduce((sum, item) => sum + item.real!, 0) : null
-  const state: ContributionModel['state'] = !numeric(netTotal) || !commodities.length || !available.length ? 'unavailable'
+  const state: ContributionModel['state'] = !commodities.length || !available.length ? 'unavailable'
+    : !numeric(netTotal) ? 'partial'
     : difference !== null && Math.abs(difference) > 1 ? 'mismatch'
     : available.length !== commodities.length || commodities.some((item) => item.coverage !== 'complete') ? 'partial'
     : positiveTotal === 0 && negativeMagnitude === 0 ? 'zero' : 'ready'
@@ -266,22 +271,6 @@ export function contributionSegments(model: ContributionModel, commodityId: Fina
   return commodityId === 'karet'
     ? segments.sort((left, right) => karetHue(left.itemStyle.color) - karetHue(right.itemStyle.color) || left.id.localeCompare(right.id))
     : segments
-}
-
-export function formatContributionTooltip(model: ContributionModel, segment: ContributionSegment, _period: string, _subset: ContributionSubset): string {
-  const parent = model.commodities.find((item) => item.id === segment.commodityId)
-  if (!parent) return ''
-  const estate = segment.estateId ? parent.estates.find((item) => item.id === segment.estateId) : null
-  const item = estate ?? parent
-  const lines = [
-    `<strong>${escapeHtml(estate ? `${parent.name} · ${estate.name}` : parent.name)}</strong>`,
-    `${escapeHtml(model.metricName)} REAL: <b>${formatRupiahFull(item.real)}</b>`,
-  ]
-  if (!estate) {
-    const share = item.real !== null && item.real < 0 ? parent.negativeShare : parent.positiveShare
-    lines.push(`Porsi ${item.real !== null && item.real < 0 ? model.mode === 'profit' ? 'rugi' : 'penyesuaian negatif' : 'positif'}: ${formatPercent(share)}`)
-  }
-  return lines.join('<br/>')
 }
 
 export function regionalReconciliation(model: ContributionModel, period: string): string {

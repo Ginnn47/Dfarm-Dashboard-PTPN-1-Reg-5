@@ -24,10 +24,12 @@ export interface MetricCardItem {
   icon?: any
   accent?: string
   iconColor?: string
+  iconStrokeWidth?: number
   tone?: 'emerald' | 'sky' | 'orange'
   loading?: boolean
   empty?: boolean
   valueTitle?: string
+  tooltip?: string
   customFormatter?: (val: number) => string
 }
 
@@ -43,11 +45,13 @@ const props = defineProps<{
   icon?: any
   accent?: string
   iconColor?: string
+  iconStrokeWidth?: number
   tone?: MetricCardItem['tone']
   loading?: boolean
   empty?: boolean
   customFormatter?: (val: number) => string
   valueTitle?: string
+  tooltip?: string
 }>()
 
 const resolvedIcon = computed(() => {
@@ -123,6 +127,7 @@ const resolvedIconColor = computed(() => {
   <div
     class="group relative flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 border-t-4 bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
     :class="resolvedAccent"
+    :title="tooltip"
   >
     <div v-if="loading" class="flex w-full items-center justify-center py-6">
       <div class="size-6 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600" />
@@ -143,7 +148,7 @@ const resolvedIconColor = computed(() => {
           <HugeiconsIcon
             :icon="resolvedIcon"
             :size="22"
-            :stroke-width="2.2"
+            :stroke-width="iconStrokeWidth ?? 2.2"
             :class="resolvedIconColor"
           />
         </div>

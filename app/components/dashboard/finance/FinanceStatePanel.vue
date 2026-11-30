@@ -37,7 +37,7 @@ defineEmits<{
       class="mt-5 inline-flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-orange-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
       @click="$emit('retry')"
     >
-      <HugeiconsIcon :icon="RefreshIcon" :size="15" :stroke-width="2.2" />
+      <HugeiconsIcon :icon="RefreshIcon" :size="15" :stroke-width="2" />
       Coba lagi
     </button>
   </section>

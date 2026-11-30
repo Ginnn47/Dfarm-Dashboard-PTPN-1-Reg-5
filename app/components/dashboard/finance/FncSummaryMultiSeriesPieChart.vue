@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, toRaw, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { useState } from '#imports'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { PieChartIcon } from '@hugeicons/core-free-icons'
+import { PieChart02Icon } from '@hugeicons/core-free-icons'
 import FncSummaryEstateTrend from './FncSummaryEstateTrend.vue'
 import type { FinanceCashCostData, FinanceCommodity, FinancePeriodMeta, FinanceSummaryData } from '../../../../shared/api/finance.ts'
 import {
@@ -12,6 +12,7 @@ import {
 } from '~/utils/financeContributionDonut'
 import { estateVarianceFavorability, estateVariancePercent, formatSignedVariancePercent } from '~/utils/financeEstateTrend'
 import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
+import { financeRangeLabel } from '~/utils/financeRangeLabel'
 
 const props = defineProps<{
   data: FinanceSummaryData
@@ -43,7 +44,7 @@ onMounted(() => {
 })
 onUnmounted(() => motionQuery?.removeEventListener('change', onMotionChange))
 
-const periodLabel = computed(() => `${props.meta?.monthName ?? 'Periode aktif'} ${props.meta?.year ?? 2026}`)
+const periodLabel = computed(() => financeRangeLabel(props.meta))
 const model = computed(() => buildContributionModel(
   mode.value, props.data, props.costData, props.meta?.selectedCommodity ?? 'all',
   props.meta ? !props.meta.completeness.unavailableMonths.includes(props.meta.month) : true,
@@ -65,7 +66,7 @@ const spotlightSegmentId = computed(() => {
   return segments.value.some((segment) => segment.id === id) ? id : null
 })
 const title = computed(() => mode.value === 'profit' ? 'Kontribusi Laba Kotor' : 'Kontribusi Cash Cost Produksi')
-const subtitle = computed(() => mode.value === 'profit' ? 'Gross Profit REAL Kumulatif — EVA' : 'Total Cash Cost REAL Kumulatif — LM 13')
+const subtitle = computed(() => mode.value === 'profit' ? `Gross Profit REAL ${periodLabel.value} — EVA` : `Total Cash Cost REAL ${periodLabel.value} — LM 13`)
 const negativeTerm = computed(() => mode.value === 'profit' ? 'rugi' : 'penyesuaian negatif')
 const centerTotal = computed(() => level.value === 'estate' ? selectedCommodity.value?.real ?? null : model.value.netTotal)
 const centerName = computed(() => level.value === 'estate' ? selectedCommodity.value?.name ?? 'Komoditas' : 'Regional')
@@ -130,9 +131,11 @@ const profileStatus = computed(() => profileEstate.value ? selectedEstateStatus.
     ? mode.value === 'profit' ? 'Rugi' : 'Penyesuaian negatif'
     : profileCommodity.value?.real === 0 ? 'Nol' : 'Positif')
 const estateVariance = computed(() => profileEstate.value
-  ? estateVariancePercent(profileEstate.value.real, profileEstate.value.rkap) : null)
+  ? mode.value === 'profit' && profileEstate.value.rkapStatus !== 'complete' ? null
+    : estateVariancePercent(profileEstate.value.real, profileEstate.value.rkap) : null)
 const estateFavorability = computed(() => profileEstate.value
-  ? estateVarianceFavorability(profileEstate.value.real, profileEstate.value.rkap, mode.value) : 'unavailable')
+  ? mode.value === 'profit' && profileEstate.value.rkapStatus !== 'complete' ? 'unavailable'
+    : estateVarianceFavorability(profileEstate.value.real, profileEstate.value.rkap, mode.value) : 'unavailable')
 const trendRealColor = computed(() => profileCommodity.value ? ESTATE_SEEDS[profileCommodity.value.id][0]! : '#353774')
 const trendRkapColor = computed(() => profileCommodity.value
   ? ESTATE_SEEDS[profileCommodity.value.id][profileCommodity.value.id === 'karet' ? 1 : 4]! : '#A1A3D2')
@@ -152,7 +155,7 @@ const profileRows = computed(() => profileCommodity.value
     })))
 const emptyMessage = computed(() => {
   if (mode.value === 'cost' && props.costError) return props.costError
-  if (model.value.state === 'unavailable') return `${model.value.metricName} REAL kumulatif belum tersedia untuk ${periodLabel.value}.`
+  if (model.value.state === 'unavailable') return `${model.value.metricName} REAL belum tersedia untuk ${periodLabel.value}.`
   if (level.value === 'estate' && !selectedCommodity.value) return 'Rincian komoditas belum tersedia.'
   if (level.value === 'estate') return `Tidak ada ${subset.value === 'negative' ? negativeTerm.value : 'kontribusi positif'} yang dapat digambar untuk komoditas ini.`
   return `Tidak ada kontribusi positif yang dapat digambar untuk ${periodLabel.value}. Nilai bertanda tetap tersedia dalam tabel.`
@@ -289,11 +292,11 @@ const option = computed(() => ({
   <section class="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6" aria-labelledby="finance-contribution-title">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="flex items-start gap-3">
-        <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-500"><HugeiconsIcon :icon="PieChartIcon" :size="19" :stroke-width="2.2" /></span>
+        <HugeiconsIcon :icon="PieChart02Icon" :size="30" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
         <div>
           <h2 id="finance-contribution-title" class="text-lg font-extrabold tracking-tight text-slate-900">{{ title }}</h2>
           <p class="mt-0.5 text-xs font-semibold text-slate-500">{{ subtitle }}</p>
-          <p class="mt-0.5 text-[11px] text-slate-400">REAL Kumulatif s.d. {{ periodLabel }}</p>
+          <p class="mt-0.5 text-[11px] text-slate-400">REAL · {{ periodLabel }}</p>
         </div>
       </div>
       <div class="finance-segmented inline-flex rounded-xl border border-orange-100 bg-orange-50 p-1 text-[11px] font-bold" role="group" aria-label="Metrik kontribusi">
@@ -408,7 +411,10 @@ const option = computed(() => ({
               </div>
             </div>
             <div v-else class="px-4 pb-4 pt-4">
-              <p v-if="profileEstate.rkap === null" class="mb-3 text-[10px] text-amber-700">RKAP YTD pada cutoff ini belum tersedia; variance KPI tidak dihitung.</p>
+              <p v-if="profileEstate.rkap === null" class="mb-3 text-[10px] text-amber-700">RKAP pada rentang ini belum tersedia; variance KPI tidak dihitung.</p>
+              <p v-else-if="mode === 'profit' && profileEstate.rkapStatus === 'partial'" class="mb-3 text-[10px] text-amber-700">
+                RKAP parsial pada rentang ini; variance tidak dihitung.
+              </p>
               <FncSummaryEstateTrend :points="profileEstate.monthlyTrend" :cutoff="props.meta?.month ?? 10"
                 :year="props.meta?.year ?? 2026" :real-color="trendRealColor" :rkap-color="trendRkapColor" />
             </div>
@@ -460,7 +466,7 @@ const option = computed(() => ({
           </div>
       </aside>
     </div>
-    <p v-if="model.state === 'partial' || model.state === 'mismatch'" class="mt-3 text-[11px] leading-4 text-amber-700" role="status">{{ model.state === 'mismatch' ? 'Total regional dan komoditas belum cocok.' : 'Sebagian rincian kebun belum lengkap atau belum cocok.' }} Nilai yang tersedia tetap ditampilkan sesuai API.</p>
+    <p v-if="model.state === 'partial' || model.state === 'mismatch'" class="mt-3 text-[11px] leading-4 text-amber-700" role="status">{{ model.state === 'mismatch' ? 'Total regional dan komoditas belum cocok.' : model.netTotal === null ? 'Total regional belum lengkap; sebagian komoditas belum tersedia.' : 'Sebagian rincian kebun belum lengkap atau belum cocok.' }} Nilai yang tersedia tetap ditampilkan sesuai API.</p>
     <p v-if="model.sourceWarnings.length" class="mt-2 text-[11px] leading-4 text-amber-700">{{ model.sourceWarnings.join(' ') }}</p>
     <p class="mt-2 text-[10px] text-slate-400">Sumber: {{ model.sourceSheets.join(', ') || 'Belum tersedia' }}. Sudut donut menunjukkan porsi {{ level === 'estate' && subset === 'negative' ? negativeTerm : 'kontribusi positif' }}; nilai tengah tetap bersih bertanda.</p>
   </section>

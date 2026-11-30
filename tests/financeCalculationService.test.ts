@@ -48,6 +48,19 @@ test('Profit per Ha divides aggregated REAL profit by corresponding TM area', ()
   assert.equal(aggregateProfitCutoff([source], [], 9, 'all').grossProfitReal, null, 'Regional total cannot omit five commodities')
 })
 
+test('Regional Gross Profit is independent of missing PBT and does not turn missing Gross Profit into zero', () => {
+  const gross = FINANCE_COMMODITY_LIST.map(({ id }, index): EvaProfitCutoff => ({
+    month: 8, commodity: id, sourceSheet: 'FORMAT EVA', status: 'partial', grossProfitStatus: 'complete',
+    records: [{ estateCode: `7K0${index + 1}`, estateName: `Estate ${index + 1}`,
+      grossProfit: index === 0 ? 0 : -1_000_000, profitBeforeTax: null, areaHa: 100 }],
+  }))
+  const result = aggregateProfitCutoff([], [], 8, 'all', gross)
+  assert.equal(result.grossProfitReal, -5_000_000)
+  assert.equal(result.profitBeforeTaxReal, null)
+  gross[1]!.records[0]!.grossProfit = null
+  assert.equal(aggregateProfitCutoff([], [], 8, 'all', gross).grossProfitReal, null)
+})
+
 test('Historical TM area matches a unique estate name and commodity across differing codes', () => {
   const source: EvaProfitCutoff = {
     month: 7, commodity: 'arabika', sourceSheet: 'KOPI ARB', status: 'complete',

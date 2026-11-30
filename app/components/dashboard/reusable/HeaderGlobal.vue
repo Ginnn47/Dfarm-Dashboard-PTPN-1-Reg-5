@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
   tone?: 'emerald' | 'sky' | 'orange'
   sourceLoading?: boolean
   updatedAt?: string | null
+  iconStrokeWidth?: number
 }>(), { tone: 'sky', sourceTone: 'neutral', sourceLoading: false, updatedAt: null })
 
 const theme = computed(() => ({
@@ -56,7 +57,7 @@ const latestUpdate = computed(() => {
           <template v-for="(crumb, index) in breadcrumbs" :key="`${index}-${crumb.label}`">
             <span v-if="index" class="px-1 text-slate-300" aria-hidden="true">/</span>
             <NuxtLink v-if="crumb.to" :to="crumb.to" class="inline-flex items-center gap-2 transition-colors focus-visible:rounded focus-visible:outline-2" :class="theme.accent">
-              <HugeiconsIcon v-if="crumb.icon" :icon="crumb.icon" :size="15" aria-hidden="true" />
+              <HugeiconsIcon v-if="crumb.icon" :icon="crumb.icon" :size="15" :stroke-width="iconStrokeWidth" aria-hidden="true" />
               {{ crumb.label }}
             </NuxtLink>
             <span v-else :class="theme.accent">{{ crumb.label }}</span>
@@ -69,7 +70,7 @@ const latestUpdate = computed(() => {
         <div class="flex flex-wrap items-center gap-2">
           <slot name="actions" />
           <NuxtLink :to="sourceLink" class="inline-flex min-h-9 items-center justify-center gap-2 rounded-full border bg-white px-3.5 py-1.5 text-[12px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2" :class="theme.outline">
-            <HugeiconsIcon :icon="ArrowUpRight01Icon" :size="14" aria-hidden="true" />
+            <HugeiconsIcon :icon="ArrowUpRight01Icon" :size="14" :stroke-width="iconStrokeWidth" aria-hidden="true" />
             {{ sourceLinkLabel }}
           </NuxtLink>
         </div>
@@ -79,7 +80,7 @@ const latestUpdate = computed(() => {
           <span class="min-w-0 break-words">{{ sourceDetail }}</span>
         </div>
         <div class="flex items-center gap-2 text-[10px] font-medium tabular-nums text-slate-500 sm:text-[11px]" :title="updatedAt || undefined">
-          <svg class="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          <svg class="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" :stroke-width="iconStrokeWidth ?? 1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <span>Update terakhir: {{ latestUpdate }}</span>
         </div>
         <slot name="status-extra" />

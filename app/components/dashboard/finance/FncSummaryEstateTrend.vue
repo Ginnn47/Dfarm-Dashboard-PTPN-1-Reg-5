@@ -21,6 +21,9 @@ const hasData = computed(() => hasReal.value || hasRkap.value)
 const partialReal = computed(() => hasReal.value && visible.value.some((point) => point.real === null))
 const partialRkap = computed(() => hasRkap.value && visible.value.some((point) => point.rkap === null))
 
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)
+
 function axisCurrency(value: number): string {
   const absolute = Math.abs(value)
   if (absolute < 1_000) return value.toLocaleString('id-ID', { maximumFractionDigits: 0 })
@@ -41,7 +44,7 @@ const option = computed(() => ({
       const point = visible.value[params[0]?.dataIndex ?? -1]
       if (!point) return ''
       const difference = point.real !== null && point.rkap !== null ? point.real - point.rkap : null
-      return `<strong>${monthNames[point.month - 1]} ${props.year}</strong><br/>REAL: ${formatRupiahFull(point.real)}<br/>RKAP: ${formatRupiahFull(point.rkap)}${difference !== null ? `<br/>Selisih: ${formatRupiahFull(difference)}` : ''}`
+      return `<strong>${monthNames[point.month - 1]} ${props.year}</strong><br/>REAL: ${formatRupiahFull(point.real)}<br/>RKAP: ${formatRupiahFull(point.rkap)}${difference !== null ? `<br/>Selisih: ${formatRupiahFull(difference)}` : ''}${point.realNote ? `<br/><span style="display:block;max-width:220px;white-space:normal;color:#9a6700">${escapeHtml(point.realNote)}</span>` : ''}`
     },
   },
   xAxis: { type: 'category' as const, boundaryGap: false, data: visible.value.map((point) => monthNames[point.month - 1]),

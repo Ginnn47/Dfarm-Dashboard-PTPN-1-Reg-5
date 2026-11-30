@@ -3,12 +3,25 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import VChart from 'vue-echarts'
 import type { EChartsOption } from 'echarts'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Chart02Icon } from '@hugeicons/core-free-icons'
+import { ImageActualSizeIcon } from '@hugeicons/core-free-icons'
 import type { FinanceCashCostData, FinanceCostDetailItem, FinancePeriodMeta } from '../../../../shared/api/finance.ts'
 import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
-import { splitCostItemsByContribution } from '~/utils/financeCostDominance'
+import { financeRangeLabel } from '~/utils/financeRangeLabel'
 
 const props = defineProps<{ data?: FinanceCashCostData | null; meta?: FinancePeriodMeta }>()
+function splitCostItemsByContribution<T extends { real: number | null; code: string }>(items: T[], subtotal: number | null | undefined) {
+  const treemapItems: T[] = []
+  const smallContributionItems: T[] = []
+  for (const item of items) {
+    if (item.real === null || !Number.isFinite(item.real) || item.real <= 0) continue
+    if (typeof subtotal === 'number' && Number.isFinite(subtotal) && subtotal > 0 && item.real / subtotal * 100 < 3) {
+      smallContributionItems.push(item)
+    } else {
+      treemapItems.push(item)
+    }
+  }
+  return { treemapItems, smallContributionItems }
+}
 type GroupId = 'plant' | 'processing'
 type Focus = GroupId | null
 const focus = ref<Focus>(null)
@@ -44,7 +57,7 @@ const groups = computed(() => {
 })
 const cashTotal = computed(() => props.data?.costHierarchy.cashCost.real ?? null)
 const activeGroup = computed(() => groups.value.find((group) => group.id === focus.value) ?? groups.value[0]!)
-const periodLabel = computed(() => `${props.meta?.monthName ?? 'Periode aktif'} ${props.meta?.year ?? ''} · ${props.meta?.periodBasis === 'monthly' ? 'Bulanan' : 'Kumulatif'}`)
+const periodLabel = computed(() => financeRangeLabel(props.meta))
 const valid = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value)
 const positive = (value: number | null | undefined): value is number => valid(value) && value > 0
 const share = (numerator: number | null | undefined, denominator: number | null | undefined) =>
@@ -331,9 +344,9 @@ onBeforeUnmount(() => {
     <section class="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs" aria-labelledby="finance-cost-dominance">
       <header class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
         <div class="flex items-start gap-3">
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600"><HugeiconsIcon :icon="Chart02Icon" :size="19" :stroke-width="2.2" /></span>
+          <HugeiconsIcon :icon="ImageActualSizeIcon" :size="30" :stroke-width="2.2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
           <div>
-            <h2 id="finance-cost-dominance" class="text-lg font-extrabold tracking-tight text-slate-900">Dominasi Beban Produksi</h2>
+            <h2 id="finance-cost-dominance" class="text-lg font-extrabold tracking-tight text-slate-900">Rincian Distribusi Beban Produksi</h2>
             <p class="mt-0.5 text-xs text-slate-500">Komposisi Cash Cost · pilih kelompok untuk melihat rincian.</p>
           </div>
         </div>

@@ -41,6 +41,7 @@ interface MonthlyChart {
   basis: 'cumulative' | 'monthly'
   series: [ChartSeries, ChartSeries]
   statuses: FinanceDataStatus[]
+  sourceWarnings?: string[][]
   rkapStatuses?: FinanceDataStatus[]
   comparisons: FinanceMonthlyComparison[]
 }
@@ -60,7 +61,8 @@ const charts = computed<MonthlyChart[]>(() => props.mode === 'profit' ? [
       { name: 'Laba Kotor REAL', color: MONTHLY_CHART_PALETTES.upper.real, values: profitValues((item) => item.grossProfitReal) },
       { name: 'Laba Kotor RKAP', color: MONTHLY_CHART_PALETTES.upper.rkap, values: profitValues((item) => item.grossProfitRkap) },
     ],
-    statuses: displayedTrends.value.map((item) => item.profitStatus),
+    statuses: displayedTrends.value.map((item) => item.grossProfitStatus ?? item.profitStatus),
+    sourceWarnings: displayedTrends.value.map((item) => item.profitSourceWarnings),
     rkapStatuses: displayedTrends.value.map((item) => item.grossProfitRkapStatus),
     comparisons: displayedTrends.value.map((item) => item.grossProfitComparison),
   },
@@ -155,9 +157,9 @@ function chartOption(chart: MonthlyChart) {
         }
         rows.push(tooltipRow('Variance', formatChartValue(variance, chart.unit, true), undefined, varianceColor))
         rows.push(tooltipRow('Achievement', achievement))
-        const note = partial
+        const note = chart.sourceWarnings?.[index]?.[0] ?? (partial
           ? comparison?.basis === 'matched' ? 'Perbandingan cakupan sepadan' : 'RKAP parsial · perbandingan belum tersedia'
-          : chart.statuses[index] === 'partial' ? 'Data periode parsial' : ''
+          : chart.statuses[index] === 'partial' ? 'Data periode parsial' : '')
         return `<div style="width:268px;max-width:calc(100vw - 48px);padding:10px 12px;font:11px/1.35 system-ui,sans-serif;color:#334155"><div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline"><strong style="font-size:12px;color:#0f172a">${escapeHtml(heading.trim())}</strong><span style="font-size:10px;font-weight:700;color:#64748b">${chart.basis === 'cumulative' ? 'YTD' : 'Bulanan'}</span></div><div style="border-top:1px solid #e2e8f0;margin-top:7px;padding-top:2px">${rows.join('')}</div>${note ? `<div style="border-top:1px solid #e2e8f0;margin-top:8px;padding-top:6px;color:#9a6700;font-size:10px">${escapeHtml(note)}</div>` : ''}</div>`
       },
     },
@@ -181,7 +183,7 @@ const chartOptions = computed(() => charts.value.map(chartOption))
       <div class="flex min-h-12 shrink-0 flex-col items-end justify-center pr-3 text-right">
         <h3 class="max-w-full text-xs font-extrabold leading-tight text-slate-800 sm:text-sm">{{ chart.title }}</h3>
         <span class="mt-0.5 text-[10px] font-semibold text-slate-500">{{ chart.unit }} · {{ chart.basis === 'cumulative' ? 'YTD' : 'Bulanan' }}</span>
-        <span v-if="chart.statuses.includes('partial') || chart.rkapStatuses?.includes('partial')" class="text-[10px] font-semibold text-amber-700">Sebagian bulan belum lengkap</span>
+        <span v-if="chart.statuses.includes('partial') || chart.rkapStatuses?.includes('partial')" class="text-[10px] font-semibold text-amber-700">{{ chart.sourceWarnings?.some((warnings) => warnings.length) ? 'Sebagian periode perlu verifikasi' : 'Sebagian bulan belum lengkap' }}</span>
       </div>
       <VChart :option="chartOptions[index]" :update-options="chartUpdateOptions" autoresize class="min-h-0 w-full flex-1" />
     </div>

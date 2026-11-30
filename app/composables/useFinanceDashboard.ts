@@ -5,23 +5,27 @@ import type {
   FinanceSummaryResponse,
   FinanceEstateFinancialStripItem,
   FinanceCommodity,
-  FinancePeriodBasis,
 } from '../../shared/api/finance.ts'
+import type { AnalysisRangePreset } from '~/components/dashboard/reusable/AnalysisRangePicker.vue'
 import { combineFinanceMarqueePeriods } from '../utils/financeMarqueePeriods.ts'
 
 export interface FinanceFilters {
   period: number
+  rangePreset: AnalysisRangePreset
+  rangeStart: number
+  rangeEnd: number
   commodity: FinanceCommodity | 'all'
   estate: string
-  basis: FinancePeriodBasis
   comparison: 'rkap' | 'none'
 }
 
 export const DEFAULT_FINANCE_FILTERS: FinanceFilters = {
   period: 10,
+  rangePreset: 'ytd',
+  rangeStart: 1,
+  rangeEnd: 10,
   commodity: 'all',
   estate: 'all',
-  basis: 'cumulative',
   comparison: 'rkap',
 }
 
@@ -103,9 +107,11 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
 
   const query = computed(() => ({
     period: String(filters.value.period),
+    rangeStart: String(filters.value.rangeStart),
+    rangeEnd: String(filters.value.rangeEnd),
     commodity: filters.value.commodity,
     estate: filters.value.estate,
-    basis: filters.value.basis,
+    basis: 'cumulative',
     comparison: filters.value.comparison,
     source: 'google-sheets',
   }))
@@ -193,7 +199,7 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
     const marqueeQuery = { period: '7', commodity: filters.value.commodity, estate: filters.value.estate, basis: 'cumulative', comparison: 'rkap', source: 'google-sheets' }
     marqueeError.value = null
     julyMarqueeEstates.value = null
-    if (filters.value.period === 7 && filters.value.basis === 'cumulative') {
+    if (filters.value.period === 7 && filters.value.rangeStart === 1 && filters.value.rangeEnd === 7) {
       julyMarqueeEstates.value = summary.value?.data.payload.estateFinancialStrip ?? null
       marqueeController = null
       return
@@ -239,7 +245,7 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
     const controller = new AbortController()
     sunburstController = controller
     sunburstCostError.value = null
-    if (filters.value.basis === 'cumulative') { sunburstController = null; return }
+    if (filters.value.rangeStart === 1) { sunburstController = null; return }
     const cumulativeQuery = { ...query.value, basis: 'cumulative' }
     try {
       const response = await $fetch<FinanceCashCostResponse>('/api/v1/dashboard/finance/cash-cost', { query: cumulativeQuery, signal: controller.signal })

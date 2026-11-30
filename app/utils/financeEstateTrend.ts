@@ -1,7 +1,8 @@
 import type { ContributionMode } from './financeContributionDonut.ts'
 
 export function estateVariancePercent(real: number | null, rkap: number | null): number | null {
-  if (real === null || rkap === null || !Number.isFinite(real) || !Number.isFinite(rkap) || rkap === 0) return null
+  // A non-positive budget has no meaningful percentage comparison for these displays.
+  if (real === null || rkap === null || !Number.isFinite(real) || !Number.isFinite(rkap) || rkap <= 0) return null
   return (real - rkap) / rkap * 100
 }
 

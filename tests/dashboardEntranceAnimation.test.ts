@@ -67,7 +67,7 @@ test('Entrance Animation 7: Deferred Finance section stays static while Off-Farm
   const financeContent = fs.readFileSync(financePath, 'utf-8')
   const offFarmContent = fs.readFileSync(offFarmPath, 'utf-8')
 
-  assert.equal(financeContent.includes('FinanceSummary'), true, 'Finance must render the implemented Summary section')
+  assert.equal(financeContent.includes('FinanceSectionSetting'), true, 'Finance must render its implemented sections')
   assert.equal(financeContent.includes('/api/v1/dashboard/finance/summary'), false, 'Finance API calls belong in the composable, not the page')
   assert.equal(financeContent.includes('useDashboardEntranceAnimation'), false, 'Finance must not call entrance animation')
 

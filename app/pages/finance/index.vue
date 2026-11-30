@@ -5,10 +5,9 @@ import { RefreshIcon, Wallet01Icon } from '@hugeicons/core-free-icons'
 import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
 import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import FilterGlobal, { type FilterField, type FilterChip } from '~/components/dashboard/reusable/FilterGlobal.vue'
+import type { AnalysisRangeSelection } from '~/components/dashboard/reusable/AnalysisRangePicker.vue'
 import FinanceSectionNavigation from '~/components/dashboard/finance/FinanceSectionNavigation.vue'
-import FinanceSummary from '~/components/dashboard/finance/FinanceSummary.vue'
-import FinanceCashCost from '~/components/dashboard/finance/FinanceCashCost.vue'
-import FinanceProfitLoss from '~/components/dashboard/finance/FinanceProfitLoss.vue'
+import FinanceSectionSetting from '~/components/dashboard/finance/FinanceSectionSetting.vue'
 import { DEFAULT_FINANCE_FILTERS, FINANCE_COMMODITIES, FINANCE_MONTHS, useFinanceDashboard, type FinanceFilters, type FinanceSection } from '~/composables/useFinanceDashboard'
 import type { FinanceSummaryData } from '../../../shared/api/finance.ts'
 
@@ -32,7 +31,6 @@ const {
   summaryError,
   cashCostError,
   fetchMarquee,
-  fetchSunburstCashCost,
   refreshDashboard,
 } = useFinanceDashboard(selectedFilters)
 
@@ -44,36 +42,49 @@ const lastEstateOptions = ref<FinanceSummaryData['estateOptions']>([])
 const lastAvailableMonths = ref<number[]>([])
 const estateOptions = computed(() => summary.value?.data.payload.estateOptions ?? lastEstateOptions.value)
 const availableMonths = computed(() => summary.value?.meta.reportingPeriod.completeness.availableMonths ?? lastAvailableMonths.value)
+const rangeLabel = (filter: FinanceFilters) => `${filter.rangePreset === 'ytd' ? 'YTD' : filter.rangePreset === 'custom' ? 'Kustom' : filter.rangePreset.replace('sem', 'Sem ').toUpperCase()} (${FINANCE_MONTHS[filter.rangeStart - 1]}–${FINANCE_MONTHS[filter.rangeEnd - 1]})`
 const financeFilterFields = computed<FilterField[]>(() => [
   { id: 'period', kind: 'dropdown', label: 'Periode Cut-off', value: String(selectedFilters.value.period), options: FINANCE_MONTHS.map((label, index) => ({ value: String(index + 1), label: `Bulan ${index + 1} (${label})`, disabled: availableMonths.value.length > 0 && !availableMonths.value.includes(index + 1) })) },
-  { id: 'basis', kind: 'dropdown', label: 'Basis Periode', value: selectedFilters.value.basis, options: [{ value: 'cumulative', label: 'YTD / Kumulatif' }, { value: 'monthly', label: 'Bulanan' }] },
+  { id: 'range', kind: 'range', label: 'Rentang Analisis', preset: selectedFilters.value.rangePreset, startMonth: selectedFilters.value.rangeStart, endMonth: selectedFilters.value.rangeEnd, maxMonth: selectedFilters.value.period },
   { id: 'commodity', kind: 'dropdown', label: 'Komoditas', value: selectedFilters.value.commodity, options: FINANCE_COMMODITIES },
   { id: 'estate', kind: 'dropdown', label: 'Kebun', value: selectedFilters.value.estate, disabled: !estateOptions.value.length, options: [{ value: 'all', label: 'Semua Kebun' }, ...estateOptions.value.filter((option) => selectedFilters.value.commodity === 'all' || option.commodities.includes(selectedFilters.value.commodity)).map((option) => ({ value: option.estateCode, label: option.estateName }))] },
 ])
 const financeFilterChips = computed<FilterChip[]>(() => [
   ...(selectedFilters.value.commodity !== 'all' ? [{ id: 'commodity', label: 'Komoditas', value: FINANCE_COMMODITIES.find((option) => option.value === selectedFilters.value.commodity)?.label ?? selectedFilters.value.commodity }] : []),
   ...(selectedFilters.value.estate !== 'all' ? [{ id: 'estate', label: 'Kebun', value: estateOptions.value.find((option) => option.estateCode === selectedFilters.value.estate)?.estateName ?? selectedFilters.value.estate }] : []),
-  ...(selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period || selectedFilters.value.basis !== DEFAULT_FINANCE_FILTERS.basis ? [{ id: 'period', label: 'Periode', value: `${selectedFilters.value.basis === 'cumulative' ? 'YTD' : 'Bulanan'} · ${FINANCE_MONTHS[selectedFilters.value.period - 1]}` }] : []),
+  ...(selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period ? [{ id: 'period', label: 'Cut-off', value: FINANCE_MONTHS[selectedFilters.value.period - 1] ?? '' }] : []),
+  ...(selectedFilters.value.rangeStart !== 1 || selectedFilters.value.rangeEnd !== selectedFilters.value.period ? [{ id: 'range', label: 'Rentang Analisis', value: rangeLabel(selectedFilters.value) }] : []),
 ])
-const hasFinanceFilters = computed(() => selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period || selectedFilters.value.basis !== DEFAULT_FINANCE_FILTERS.basis || selectedFilters.value.commodity !== 'all' || selectedFilters.value.estate !== 'all')
+const hasFinanceFilters = computed(() => selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period || selectedFilters.value.rangeStart !== 1 || selectedFilters.value.rangeEnd !== selectedFilters.value.period || selectedFilters.value.commodity !== 'all' || selectedFilters.value.estate !== 'all')
 const filterStatus = computed(() => {
-  const current = `${appliedFilters.value.basis === 'cumulative' ? 'Cut-off: s/d' : 'Periode:'} ${FINANCE_MONTHS[appliedFilters.value.period - 1]} 2026 · ${appliedFilters.value.basis === 'cumulative' ? 'YTD' : 'Bulanan'}`
-  if (refreshing.value && summary.value) return `${current} · Menampilkan data sebelumnya; memperbarui filter…`
+  const current = `Cut-off: ${FINANCE_MONTHS[appliedFilters.value.period - 1]} 2026 · ${rangeLabel(appliedFilters.value)}`
   if (activeError.value && summary.value) return `${current} · Pembaruan gagal; data sebelumnya ditampilkan`
   return current
 })
 function changeFinanceFilter(id: string, value: string) {
   const next = { ...selectedFilters.value }
-  if (id === 'period') next.period = Number(value)
-  else if (id === 'basis') next.basis = value as FinanceFilters['basis']
+  if (id === 'period') {
+    next.period = Number(value)
+    if (next.rangePreset === 'ytd') next.rangeEnd = next.period
+    else if (next.rangeEnd > next.period) {
+      next.rangeEnd = next.period
+      next.rangeStart = Math.min(next.rangeStart, next.rangeEnd)
+      next.rangePreset = 'custom'
+    }
+  }
   else if (id === 'commodity') {
     next.commodity = value as FinanceFilters['commodity']
     if (next.estate !== 'all' && !estateOptions.value.some((option) => option.estateCode === next.estate && (value === 'all' || option.commodities.some((commodity) => commodity === next.commodity)))) next.estate = 'all'
   } else if (id === 'estate') next.estate = value
   updateFilters(next)
 }
+function changeFinanceRange(id: string, value: AnalysisRangeSelection) {
+  if (id !== 'range') return
+  updateFilters({ ...selectedFilters.value, rangePreset: value.preset, rangeStart: value.startMonth, rangeEnd: value.endMonth })
+}
 function removeFinanceChip(id: string) {
-  if (id === 'period') updateFilters({ ...selectedFilters.value, period: DEFAULT_FINANCE_FILTERS.period, basis: DEFAULT_FINANCE_FILTERS.basis })
+  if (id === 'period') updateFilters({ ...selectedFilters.value, period: DEFAULT_FINANCE_FILTERS.period, rangePreset: 'ytd', rangeStart: 1, rangeEnd: DEFAULT_FINANCE_FILTERS.period })
+  else if (id === 'range') updateFilters({ ...selectedFilters.value, rangePreset: 'ytd', rangeStart: 1, rangeEnd: selectedFilters.value.period })
   else changeFinanceFilter(id, 'all')
 }
 watch(summary, (response) => {
@@ -92,7 +103,6 @@ async function loadSummaryData() {
     if (summaryLoaded) {
       appliedFilters.value = { ...selectedFilters.value }
       void fetchMarquee()
-      if (selectedFilters.value.basis === 'monthly') void fetchSunburstCashCost()
     }
   } finally {
     if (requestId === loadRequestId) { initialLoading.value = false; refreshing.value = false }
@@ -126,6 +136,7 @@ onMounted(() => {
 <template>
   <div class="finance-page min-w-0 space-y-7 pb-16">
     <HeaderGlobal
+      :icon-stroke-width="2"
       :breadcrumbs="[{ label: 'Finance', to: '/finance', icon: Wallet01Icon }, { label: activeSection === 'summary' ? 'Summary' : activeSection === 'cash-cost' ? 'Cash Cost' : 'Profit & Loss' }]"
       :title="`Finance ${activeSection === 'summary' ? 'Summary' : activeSection === 'cash-cost' ? 'Cash Cost' : 'Profit & Loss'}`"
       source-link="/data-source" source-link-label="Pusat Data Source" source-name="sheets"
@@ -134,23 +145,23 @@ onMounted(() => {
       :source-loading="refreshing || initialLoading" :updated-at="summary?.meta.generatedAt || cashCost?.meta.generatedAt" tone="orange" />
     <DataLoadingState v-if="initialLoading" title="Memuat Finance Dashboard" description="Mengambil data Finance dari Google Sheets." badge-text="Finance API · Memuat data..." palette="warm" />
     <div v-else class="space-y-5">
-    <FilterGlobal :fields="financeFilterFields" :chips="financeFilterChips" :show-reset="hasFinanceFilters" :columns="4" tone="orange" aria-label="Filter Parameter Finance"
-      :status-text="filterStatus" :status-tone="refreshing || activeError ? 'warning' : 'default'"
-      @change="changeFinanceFilter" @remove-chip="removeFinanceChip" @reset="resetFilters" />
+    <FilterGlobal :fields="financeFilterFields" :chips="financeFilterChips" :show-reset="hasFinanceFilters" :columns="4" tone="orange" :icon-stroke-width="2" aria-label="Filter Parameter Finance"
+      :status-text="filterStatus" :status-tone="activeError ? 'warning' : 'default'"
+      :status-loading="refreshing" status-loading-text="Menerapkan filter" progress-placement="footer"
+      @change="changeFinanceFilter" @range-change="changeFinanceRange" @remove-chip="removeFinanceChip" @reset="resetFilters" />
     <FinanceSectionNavigation :model-value="activeSection" @update:model-value="setSection" />
 
     <div class="relative" :aria-busy="refreshing">
     <div>
     <div v-if="activeSection === 'summary'">
-      <FinanceSummary
+      <FinanceSectionSetting
         v-if="summary?.data.payload"
-        :data="summary.data.payload"
-        :marquee-estates="marqueeEstates"
-        :marquee-error="marqueeError"
-        :meta="summary.meta.reportingPeriod"
-        :cost-data="cashCost?.data.payload"
-        :sunburst-cost-data="appliedFilters.basis === 'cumulative' ? cashCost?.data.payload : sunburstCashCost?.data.payload"
-        :sunburst-cost-error="sunburstCostError"
+        :view="{
+          kind: 'summary', data: summary.data.payload, marqueeEstates, marqueeError,
+          meta: summary.meta.reportingPeriod, costData: cashCost?.data.payload,
+          sunburstCostData: cashCost?.data.payload,
+          sunburstCostError,
+        }"
       />
       <DataLoadingState
         v-else-if="refreshing || loadingSection === 'summary'"
@@ -172,7 +183,7 @@ onMounted(() => {
     </div>
 
     <div v-else-if="activeSection === 'cash-cost'">
-      <FinanceCashCost v-if="cashCost?.data.payload" :data="cashCost.data.payload" />
+      <FinanceSectionSetting v-if="cashCost?.data.payload" :view="{ kind: 'cash-cost', data: cashCost.data.payload, year: cashCost.meta.reportingPeriod.year, basis: cashCost.meta.reportingPeriod.periodBasis, period: cashCost.meta.reportingPeriod }" />
       <DataLoadingState
         v-else-if="refreshing || loadingSection === 'cash-cost'"
         title="Memuat Finance Cash Cost"
@@ -192,11 +203,30 @@ onMounted(() => {
       />
     </div>
 
-    <FinanceProfitLoss v-else />
+    <div v-else-if="summary?.data.payload && summary.data.payload.profitLoss">
+      <FinanceSectionSetting :view="{ kind: 'profit-loss', data: summary.data.payload, meta: summary.meta.reportingPeriod }" />
+    </div>
+    <DataLoadingState
+      v-else-if="refreshing || loadingSection === 'summary'"
+      title="Memuat Finance Profit & Loss"
+      description="Frontend sedang menyiapkan analisis Profit & Loss dari response EVA Finance."
+      badge-text="Finance API Â· Memuat data..."
+      palette="warm"
+    />
+    <DataLoadingState
+      v-else
+      status="error"
+      title="Finance Profit & Loss gagal dimuat"
+      :description="summaryError?.message || 'Response Summary belum menyediakan model Profit & Loss.'"
+      badge-text="Finance API Â· Gagal terhubung"
+      palette="warm"
+      :show-retry="Boolean(summaryError?.retryable)"
+      @retry="loadSummaryData"
+    />
     </div>
     </div>
 
-    <p class="flex items-center justify-center gap-1.5 pb-3 text-center text-[10px] text-slate-400"><HugeiconsIcon :icon="RefreshIcon" :size="12" :stroke-width="2.2" /> Data ditampilkan dari response Finance API; unavailable tidak dikonversi menjadi nol.</p>
+    <p class="flex items-center justify-center gap-1.5 pb-3 text-center text-[10px] text-slate-400"><HugeiconsIcon :icon="RefreshIcon" :size="12" :stroke-width="2" /> Data ditampilkan dari response Finance API; unavailable tidak dikonversi menjadi nol.</p>
     </div>
   </div>
 </template>

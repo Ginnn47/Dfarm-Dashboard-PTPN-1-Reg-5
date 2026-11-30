@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
   endMonth: number
   maxMonth: number
   disabled?: boolean
-  tone?: 'emerald' | 'sky'
+  tone?: 'emerald' | 'sky' | 'orange'
   ariaLabel?: string
 }>(), {
   disabled: false,
@@ -64,7 +64,7 @@ const rangeFill = computed(() => {
   const denominator = Math.max(1, maxPeriod.value - 1)
   const start = ((props.startMonth - 1) / denominator) * 100
   const end = ((props.endMonth - 1) / denominator) * 100
-  const accent = props.tone === 'sky' ? '#0284c7' : '#059669'
+  const accent = props.tone === 'sky' ? '#0284c7' : props.tone === 'orange' ? '#ff6900' : '#059669'
   return `linear-gradient(to right, #e2e8f0 ${start}%, ${accent} ${start}%, ${accent} ${end}%, #e2e8f0 ${end}%)`
 })
 
@@ -150,6 +150,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
       class="flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-left text-xs font-bold text-slate-800 shadow-2xs transition-all hover:border-slate-300 hover:bg-slate-50/50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer"
       :class="tone === 'sky'
         ? 'focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20'
+        : tone === 'orange' ? 'focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20'
         : 'focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20'"
       :disabled="disabled"
       aria-haspopup="dialog"
@@ -163,6 +164,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
           isOpen ? 'rotate-180' : '',
           tone === 'sky'
             ? (isOpen ? 'text-sky-600' : 'text-slate-400')
+            : tone === 'orange' ? (isOpen ? 'text-orange-600' : 'text-slate-400')
             : (isOpen ? 'text-emerald-600' : 'text-slate-400')
         ]"
         fill="none"
@@ -190,6 +192,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
           :class="preset === option.value
             ? (tone === 'sky'
                 ? 'border-sky-600 bg-sky-600 text-white shadow-2xs font-bold'
+                : tone === 'orange' ? 'border-orange-600 bg-orange-600 text-white shadow-2xs font-bold'
                 : 'border-emerald-600 bg-emerald-600 text-white shadow-2xs font-bold')
             : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'"
           @click="selectPreset(option)"
@@ -205,6 +208,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
             class="rounded-full px-2 py-0.5 text-[10px] font-semibold border"
             :class="tone === 'sky'
               ? 'bg-sky-50 border-sky-200 text-sky-800'
+              : tone === 'orange' ? 'bg-orange-50 border-orange-200 text-orange-800'
               : 'bg-emerald-50 border-emerald-200 text-emerald-800'"
           >
             {{ MONTH_NAMES[startMonth - 1] }}{{ startMonth === endMonth ? '' : `–${MONTH_NAMES[endMonth - 1]}` }}
@@ -219,7 +223,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
               :value="startMonth"
               :disabled="disabled"
               class="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors focus:bg-white focus:outline-none"
-              :class="tone === 'sky' ? 'focus:border-sky-500 focus:ring-1 focus:ring-sky-500/20' : 'focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20'"
+              :class="tone === 'sky' ? 'focus:border-sky-500 focus:ring-1 focus:ring-sky-500/20' : tone === 'orange' ? 'focus:border-orange-500 focus:ring-1 focus:ring-orange-500/20' : 'focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20'"
               @change="setStartMonth(Number(($event.target as HTMLSelectElement).value))"
             >
               <option v-for="(name, idx) in MONTH_NAMES.slice(0, maxPeriod)" :key="idx" :value="idx + 1">
@@ -233,7 +237,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
               :value="endMonth"
               :disabled="disabled"
               class="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors focus:bg-white focus:outline-none"
-              :class="tone === 'sky' ? 'focus:border-sky-500 focus:ring-1 focus:ring-sky-500/20' : 'focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20'"
+              :class="tone === 'sky' ? 'focus:border-sky-500 focus:ring-1 focus:ring-sky-500/20' : tone === 'orange' ? 'focus:border-orange-500 focus:ring-1 focus:ring-orange-500/20' : 'focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20'"
               @change="setEndMonth(Number(($event.target as HTMLSelectElement).value))"
             >
               <option v-for="(name, idx) in MONTH_NAMES.slice(0, maxPeriod)" :key="idx" :value="idx + 1">
@@ -244,7 +248,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
         </div>
 
         <!-- Interactive Dual Slider with Dynamic Z-Index -->
-        <div class="mt-3.5 px-1" :style="{ '--range-thumb-color': tone === 'sky' ? '#0284c7' : '#059669' }">
+        <div class="mt-3.5 px-1" :style="{ '--range-thumb-color': tone === 'sky' ? '#0284c7' : tone === 'orange' ? '#ff6900' : '#059669' }">
           <div class="relative h-7">
             <div class="absolute inset-x-0 top-3 h-1 rounded-full" :style="{ background: rangeFill }" />
             <input

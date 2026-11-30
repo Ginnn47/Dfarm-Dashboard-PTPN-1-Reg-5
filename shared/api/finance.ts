@@ -66,6 +66,8 @@ export interface FinancePeriodMeta {
   month: number
   monthName: string
   periodBasis: FinancePeriodBasis
+  /** Selected analysis window; absent on older single-cutoff API requests. */
+  analysisRange?: { startMonth: number; endMonth: number; cutoffMonth: number }
   comparisonMode: FinanceComparisonMode
   selectedCommodity: FinanceCommodity | 'all'
   selectedEstate?: string
@@ -118,6 +120,7 @@ export interface FinanceMonthlyTrendItem {
   monthName: string
   /** Cumulative REAL EVA profit at this reporting cut-off, normalized to IDR. */
   grossProfitReal: number | null
+  grossProfitStatus?: FinanceDataStatus
   grossProfitRkap: number | null
   grossProfitRkapStatus: FinanceDataStatus
   grossProfitRkapCoverage: FinanceBudgetCoverage
@@ -245,6 +248,7 @@ export interface FinanceEstateMonthlyPoint {
   rkapStatus: FinanceDataStatus
   realSource: string | null
   rkapSource: string | null
+  realNote?: string | null
 }
 
 export interface FinanceProfitComposition {
@@ -258,6 +262,7 @@ export interface FinanceProfitComposition {
     commodityName: string
     real: number | null
     rkap: number | null
+    rkapStatus: FinanceDataStatus
     achievementPercent: number | null
     status: FinanceDataStatus
     estates: Array<{
@@ -265,10 +270,196 @@ export interface FinanceProfitComposition {
       estateName: string
       real: number | null
       rkap: number | null
+      rkapStatus: FinanceDataStatus
+      rkapCoverage: { observed: number; expected: number }
       achievementPercent: number | null
       monthlyTrend: FinanceEstateMonthlyPoint[]
     }>
   }>
+}
+
+export type FinanceProfitLossRowSource = 'EVA' | 'EVA_BRIDGE'
+
+export interface FinanceProfitLossRow {
+  id: string
+  label: string
+  group: 'pendapatan' | 'beban-pokok' | 'operasional' | 'non-operasional' | 'subtotal'
+  level: 0 | 1
+  metric: FinanceMetricComparison
+  source: FinanceProfitLossRowSource
+  contributionPercent: number | null
+  /** Expense share for each reporting basis, calculated by the server. */
+  realContributionPercent?: number | null
+  rkapContributionPercent?: number | null
+  realStatus?: FinanceDataStatus
+  rkapStatus?: FinanceDataStatus
+  note?: string
+}
+
+export interface FinanceStatementValue {
+  amount: number | null
+  status: 'available' | 'partial' | 'missing' | 'error' | 'unverified'
+  observed: number
+  expected: number
+  source: string
+  note?: string
+}
+
+export interface FinanceStatementNode {
+  id: string
+  parentId: string | null
+  code: string
+  label: string
+  kind: 'account' | 'detail' | 'subtotal' | 'final'
+  /** Expense ratios measure budget consumption; other ratios measure achievement. */
+  comparisonKind?: 'expense' | 'result'
+  level: 0 | 1
+  real: FinanceStatementValue
+  rkap: FinanceStatementValue
+  variance: number | null
+  achievementPercent: number | null
+  comparisonNote?: string
+  reconciliationNote?: string
+}
+
+export interface FinanceProfitLossExpenseSummary {
+  real: number | null
+  rkap: number | null
+  realStatus: FinanceDataStatus
+  rkapStatus: FinanceDataStatus
+  /** Depreciation is disclosed separately because it may already be embedded in HPP. */
+  depreciation: { real: number | null; rkap: number | null }
+}
+
+export interface FinanceProfitLossWaterfallStep {
+  id: string
+  label: string
+  type: 'start' | 'deduction' | 'adjustment' | 'subtotal' | 'total'
+  real: number | null
+  rkap: number | null
+  /** Original aggregate of the source cells, before account-specific presentation signs. */
+  realSourceValue?: number | null
+  rkapSourceValue?: number | null
+  /** Signed effect on profit; subtotal/result stages have no movement effect. */
+  realProfitImpact?: number | null
+  rkapProfitImpact?: number | null
+  status: FinanceDataStatus
+  source: FinanceProfitLossRowSource
+  note?: string
+  /** Status per mode; a valid REAL stage does not imply an RKAP stage is available. */
+  realStatus?: FinanceDataStatus
+  rkapStatus?: FinanceDataStatus
+  sourceRef?: string
+  composition?: string[]
+  /** Ordered account IDs used by the server to verify this reported subtotal. */
+  formulaTermIds?: string[]
+  reconciliation?: 'verified' | 'unreconciled' | 'unavailable'
+  realReconciliation?: 'verified' | 'unreconciled' | 'unavailable'
+  rkapReconciliation?: 'verified' | 'unreconciled' | 'unavailable'
+  /** A fallback is derived from related EVA accounts, never a substituted zero. */
+  realOrigin?: 'source' | 'fallback'
+  rkapOrigin?: 'source' | 'fallback'
+}
+
+export interface FinanceProfitabilityMatrixItem {
+  id: string
+  label: string
+  kind: 'commodity' | 'estate'
+  commodity?: FinanceCommodity
+  estateCode?: string
+  estateName?: string
+  commodityName?: string
+  /** A reporting group keeps the underlying physical estate identities visible. */
+  reportingEntity?: {
+    kind: 'estate' | 'group'
+    sourceEstateCodes: string[]
+    label: string
+    realSource: 'REAL SD' | 'REAL SD + EVA_DETAIL'
+    rkapSource: 'RKAP'
+    coverage: FinanceDataStatus
+    grossReconciliation: 'verified' | 'mismatch' | 'unavailable'
+    notes: string[]
+  }
+  hpp?: FinanceMetricComparison
+  netOperatingAdjustmentReal?: number | null
+  /** July YTD estate-commodity comparison: REAL SD actuals and matched RKAP estate plans. */
+  grossProfit?: FinanceMetricComparison
+  grossMarginReal?: number | null
+  operatingMarginReal?: number | null
+  grossProfitTrend?: Array<{ month: number; value: number | null; status: FinanceDataStatus }>
+  operatingProfitTrend?: Array<{ month: number; value: number | null; status: FinanceDataStatus }>
+  /** Monthly REAL SD YTD differences against standalone RKAP months. */
+  grossProfitMonthlyTrend?: Array<{ month: number; comparison: FinanceMetricComparison }>
+  /** Cumulative Gross Profit at each January–July cutoff, with matched RKAP YTD. */
+  grossProfitYtdTrend?: Array<{ month: number; comparison: FinanceMetricComparison;
+    realStatus?: FinanceDataStatus; rkapStatus?: FinanceDataStatus; comparable?: boolean }>
+  operatingProfitMonthlyTrend?: Array<{ month: number; comparison: FinanceMetricComparison;
+    realStatus?: FinanceDataStatus; rkapStatus?: FinanceDataStatus; comparable?: boolean }>
+  operatingProfit: FinanceMetricComparison
+  profitBeforeTax: FinanceMetricComparison
+  netSales: FinanceMetricComparison
+  marginReal: number | null
+  trend: Array<{ month: number; value: number | null }>
+}
+
+export type FinanceProfitLossMetricId = 'netSales' | 'hpp' | 'grossProfit' | 'operatingProfit' | 'profitBeforeTax'
+
+export interface FinanceProfitLossComparisonValue extends FinanceMetricComparison {
+  /** (REAL - RKAP) / RKAP * 100; null when the RKAP denominator is not positive. */
+  variancePercent: number | null
+}
+
+export type FinanceProfitLossMetricValues = Record<Exclude<FinanceProfitLossMetricId, 'hpp'>, FinanceProfitLossComparisonValue>
+  & { hpp?: FinanceProfitLossComparisonValue }
+
+export interface FinanceProfitLossMonthlyMetric {
+  month: number
+  monthName: string
+  /** Observed YTD amount may be partial; source identifies its accounting sheet. */
+  leadCoverage?: Partial<Record<FinanceProfitLossMetricId, {
+    observed: number; expected: number; partialAmount: number | null; source: 'REAL SD' | 'EVA_DETAIL'
+    /** Canonical contributors; lets the chart break lines when the observed cohort changes. */
+    cohortKey?: string
+  }>>
+  leadBudgetCoverage?: Partial<Record<FinanceProfitLossMetricId, {
+    observed: number; expected: number; observedAmount: number | null; source: 'RKAP'; comparable: boolean
+  }>>
+  /** Coverage of the observed Gross Profit RKAP cut-off; partial amounts are display-only. */
+  grossProfitRkapCoverage?: FinanceBudgetCoverage
+  grossProfitRkapStatus?: FinanceDataStatus
+  /** Monthly flows for the four outer comparison charts. */
+  monthlyValues: FinanceProfitLossMetricValues
+  /** Cumulative values from January through this reporting cut-off. */
+  cumulativeValues: FinanceProfitLossMetricValues
+  /** Values for the selected Finance basis/range through this cut-off. */
+  summaryValues: FinanceProfitLossMetricValues
+  /** Legacy source fields retained for existing API consumers. */
+  netSales: FinanceMetricComparison
+  grossProfit: FinanceMetricComparison
+  operatingProfit: FinanceMetricComparison
+  profitBeforeTax: FinanceMetricComparison
+}
+
+export interface FinanceProfitLossData {
+  /** Section-specific accounting period, independent of the Finance filter cutoff. */
+  effectivePeriod?: FinancePeriodMeta
+  status: FinanceDataStatus
+  comparison: FinanceProfitLossRow[]
+  monthly: FinanceProfitLossMonthlyMetric[]
+  waterfall: FinanceProfitLossWaterfallStep[]
+  expenseStructure: FinanceProfitLossRow[]
+  expenseSummary?: FinanceProfitLossExpenseSummary
+  profitabilityMatrix: FinanceProfitabilityMatrixItem[]
+  profitabilityIdentityAudit?: {
+    summaryCount: number
+    presentationCount: number
+    sourceObservationCount: number
+    unmatchedSummary: string[]
+    unmatchedPresentation: string[]
+  }
+  statement: FinanceProfitLossRow[]
+  statementTree?: FinanceStatementNode[]
+  sourceWarnings: string[]
 }
 
 export interface FinanceSummaryData {
@@ -280,6 +471,8 @@ export interface FinanceSummaryData {
   monthlyTrends: FinanceMonthlyTrendItem[]
   financialRatios: FinanceSummaryFinancialRatios
   profitComposition: FinanceProfitComposition
+  /** P&L visualization model derived from the same validated EVA metrics. */
+  profitLoss: FinanceProfitLossData
   regionalBenchmark: {
     estateCode: 'REG5'
     estateName: 'PTPN I REGIONAL 5'
@@ -356,6 +549,7 @@ export interface FinanceEstateCashCostItem {
   plantCost: FinanceMetricComparison
   processingCost: FinanceMetricComparison
   cashCostTotal: FinanceMetricComparison
+  costHierarchy: FinanceHierarchicalCostBreakdown
   monthlyTrend: FinanceEstateMonthlyPoint[]
   cashCostPerKg: FinanceMetricComparison
   depreciationCost: FinanceMetricComparison
@@ -378,7 +572,15 @@ export interface FinanceCashCostMonthlySeriesItem {
   status: FinanceDataStatus
 }
 
+/** Monthly LM13 composition for the Cash Cost lead visual; amounts are full IDR. */
+export interface FinanceCashCostCompositionMonth {
+  month: number
+  hierarchy: FinanceHierarchicalCostBreakdown
+}
+
 export interface FinanceCashCostData {
+  /** Differences between native monthly flows and source YTD cut-off deltas, when comparable. */
+  sourceWarnings?: string[]
   kpi: {
     totalCashCost: FinanceMetricComparison
     cashCostPerKg: FinanceMetricComparison
@@ -390,6 +592,7 @@ export interface FinanceCashCostData {
   commodities: FinanceCommodityCashCostItem[]
   estates: FinanceEstateCashCostItem[]
   monthlySeries: FinanceCashCostMonthlySeriesItem[]
+  compositionSeries: FinanceCashCostCompositionMonth[]
   regionalConsolidation: FinanceEstateCashCostItem | null
 }
 

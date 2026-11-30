@@ -16,6 +16,40 @@
 import type { FinanceCommodity, FinanceDataStatus } from '../../shared/api/finance.ts'
 import { parseLm13Number, isFinanceFormulaError, resolveEstateInfo, getLm13Cell, getLm13CellString } from './financeLm13Mapper.ts'
 
+// EVA's estate IDs come from REAL SD blocks. Several differ from LM13 IDs;
+// keep this source-specific mapping out of the Cash Cost estate master.
+const EVA_ESTATE_IDENTITIES: Record<string, { code: string; name: string }> = {
+  KEND: { code: '7K09', name: 'Kendeng Lembu' },
+  KDL: { code: '7K09', name: 'Kendeng Lembu' },
+  'KENDENG LEMBU': { code: '7K09', name: 'Kendeng Lembu' },
+  KENDENGLEMBU: { code: '7K09', name: 'Kendeng Lembu' },
+  PCA: { code: '7K14', name: 'Pancur Angkrek' },
+  'PANCUR ANGKREK': { code: '7K14', name: 'Pancur Angkrek' },
+  'KALISAT JAMPIT': { code: '7K16', name: 'Kalisat Jampit' },
+  WRI: { code: '7K28', name: 'Wonosari' },
+  WONOSARI: { code: '7K28', name: 'Wonosari' },
+  PSR: { code: '7K30', name: 'Pancursari' },
+  PANCURSARI: { code: '7K30', name: 'Pancursari' },
+  BNT: { code: '7K32', name: 'Bantaran' },
+  BANTARAN: { code: '7K32', name: 'Bantaran' },
+}
+
+export function resolveEvaEstateInfo(rawName: string): ReturnType<typeof resolveEstateInfo> {
+  const normalized = rawName.toUpperCase().replace(/^KEBUN\s+/, '').replace(/\s+/g, ' ').trim()
+  const verified = EVA_ESTATE_IDENTITIES[normalized]
+  return verified ? { ...verified, isRegionalConsolidated: false, isSpecialAllocation: false }
+    : resolveEstateInfo(rawName)
+}
+
+function verifiedEvaDetailCode(rawCode: string, rawName: string): string | null {
+  const named = EVA_ESTATE_IDENTITIES[rawName.toUpperCase().replace(/^KEBUN\s+/, '').replace(/\s+/g, ' ').trim()]
+  if (/^7K\d{2}$/i.test(rawCode)) return named && named.code !== rawCode.toUpperCase() ? null : rawCode.toUpperCase()
+  const alias = EVA_ESTATE_IDENTITIES[rawCode.toUpperCase().trim()]
+  // The detail heading may contain a source-specific suffix. A verified code
+  // alias is authoritative unless the heading names a different known estate.
+  return alias && (!named || named.code === alias.code) ? alias.code : null
+}
+
 export interface EvaSnapshotRecord {
   estateCode: string
   estateName: string
@@ -68,9 +102,26 @@ export interface EvaRkapResult {
   monthlyNetSalesRkap: Record<number, number | null>
   annualNetSalesRkap: number | null
   monthlyNetSalesByCommodity?: Map<FinanceCommodity, Record<number, number | null>>
+  monthlyNetSalesByEstateCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  monthlyHppByCommodity?: Map<FinanceCommodity, Record<number, number | null>>
+  monthlyHppByEstateCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
   monthlyOperatingProfitByCommodity?: Map<FinanceCommodity, Record<number, number | null>>
   monthlyGrossProfitByCommodity?: Map<FinanceCommodity, Record<number, number | null>>
+  /** Monthly Gross Profit plans from labeled estate sections, keyed by normalized estate name. */
+  monthlyGrossProfitByEstateCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  /** Standalone monthly Operating Profit plans from labeled estate sections. */
+  monthlyOperatingProfitByEstateCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
   monthlyProfitBeforeTaxByCommodity?: Map<FinanceCommodity, Record<number, number | null>>
+  /** Monthly Profit Before Tax plans from labeled estate sections. */
+  monthlyProfitBeforeTaxByEstateCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  /** Raw labeled estate rows before commodity REKAP reconciliation; matrix keeps observed amounts visible. */
+  matrixEstatePlans?: Partial<Record<'netSales' | 'hpp' | 'grossProfit' | 'operatingProfit' | 'profitBeforeTax',
+    Map<FinanceCommodity, Map<string, Record<number, number | null>>>>>
+  /** False means the estate-row sum and commodity REKAP disagree for that month. */
+  matrixRekapMatches?: Partial<Record<'netSales' | 'hpp' | 'grossProfit' | 'operatingProfit' | 'profitBeforeTax',
+    Map<FinanceCommodity, Record<number, boolean>>>>
+  /** Explicit estate membership written in a grouped RKAP section heading. */
+  matrixReportingGroups?: Map<FinanceCommodity, Map<string, { label: string; estateCodes: string[] }>>
 }
 
 export interface EvaDetailMetrics {
@@ -86,6 +137,35 @@ export interface EvaDetailEstateRecord {
   isRegionalConsolidated: boolean
   cumulative: Record<number, EvaDetailMetrics>
   monthly: Record<number, EvaDetailMetrics>
+  waterfallAccounts?: Record<number, Partial<Record<EvaWaterfallAccountId, { real: number | null; rkap: number | null }>>>
+}
+
+export type EvaWaterfallAccountId = 'sales' | 'cogs' | 'gross-profit' | 'selling-expense'
+  | 'admin-expense' | 'other-operating-expense' | 'operating-profit' | 'other-income'
+  | 'finance-expense' | 'profit-before-tax' | 'depreciation' | 'ebitda'
+
+const EVA_WATERFALL_ROWS: Array<[EvaWaterfallAccountId, number, RegExp]> = [
+  ['sales', 7, /PENJUALAN\s+BERSIH/i],
+  ['cogs', 8, /BEBAN\s+POKOK\s+PENJUALAN/i],
+  ['gross-profit', 9, /LABA\s+KOTOR/i],
+  ['selling-expense', 10, /BEBAN\s+PEMASARAN.*PENJUALAN/i],
+  ['admin-expense', 11, /BEBAN\s+UMUM.*ADMINISTRASI/i],
+  ['other-operating-expense', 12, /BEBAN\s+OPERASI\s+LAINNYA/i],
+  ['operating-profit', 13, /LABA\s+OPERASI/i],
+  ['other-income', 14, /PENDAPATAN\s+(?:DI\s+)?LUAR\s+USAHA/i],
+  ['finance-expense', 15, /BEBAN\s+KEUANGAN/i],
+  ['profit-before-tax', 16, /LABA\s+SEBELUM\s+(?:PPH|PAJAK)/i],
+  ['depreciation', 17, /PENYUSUTAN.*AMORTISASI/i],
+  ['ebitda', 18, /^EBITDA\b/i],
+]
+
+function waterfallRow(grid: unknown[][], blockStart: number, offset: number, matcher: RegExp): number | null {
+  const label = (index: number) => [0, 1, 2].map((column) => getLm13CellString(grid[index], column)).join(' ').trim()
+  const expected = blockStart + offset
+  if (matcher.test(label(expected))) return expected
+  const matches = Array.from({ length: 20 }, (_, index) => blockStart + index)
+    .filter((index) => index < grid.length && matcher.test(label(index)))
+  return matches.length === 1 ? matches[0]! : null
 }
 
 export interface EvaDetailResult {
@@ -163,8 +243,118 @@ export interface EvaDataset {
   snapshot?: EvaFormatOkResult
   realSd?: EvaRealSdResult
   rkap?: EvaRkapResult
+  estateGrossProfitRkapByCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  estateNetSalesRkapByCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  estateHppRkapByCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  estateOperatingProfitRkapByCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
+  estateProfitBeforeTaxRkapByCommodity?: Map<FinanceCommodity, Map<string, Record<number, number | null>>>
   monthlySalesByEstate: Map<string, { real: Record<number, number | null>; rkap: Record<number, number | null> }>
   detailByCommodity: Map<FinanceCommodity, EvaDetailResult>
+  statementReal?: EvaStatementObservation[]
+  statementRkap?: EvaStatementObservation[]
+}
+
+export interface EvaStatementObservation {
+  commodity: FinanceCommodity
+  estateCode?: string
+  estateName?: string
+  accountId: string
+  amount: number | null
+  state: 'available' | 'missing' | 'error' | 'partial'
+  source: string
+  cell: string
+}
+
+const STATEMENT_REAL_ROWS: Array<[string, number, RegExp | null]> = [
+  ['aa-export', 4, /EKSPOR/i], ['aa-local', 5, /LOKAL/i], ['aa-biological', 6, /ASET BIOLOGIS/i],
+  ['aa', 7, /PENJUALAN BERSIH/i],
+  ['bb-opening', 9, /PERSEDIAAN AWAL/i], ['bb-production', 10, /BIAYA PRODUKSI/i],
+  ['bb-gi', 11, /GI COST CENTER/i], ['bb-lag', 12, /BIAYA TERTINGGAL/i],
+  ['bb-variance', 13, /PRODUCTION VARIANCE/i], ['bb-other', 14, /LAIN/i],
+  ['bb-closing', 15, /PERSEDIAAN AKHIR/i], ['bb', 16, /BEBAN POKOK PENJUALAN/i],
+  ['dd', 18, null], ['dd-estate', 20, /BEBAN UMUM DAN ADMINISTRASI/i],
+  ['dd-office', 21, /BEBAN UMUM DAN ADMINISTRASI/i],
+  ['cc', 22, /BEBAN PEMASARAN DAN PENJUALAN/i], ['gg', 23, /BEBAN KEUANGAN/i],
+  ['ee', 25, null], ['ee-income', 27, /PENDAPATAN DI LUAR USAHA/i],
+  ['ee-expense', 28, /BEBAN OPERASI LAINNYA/i],
+  ['ff', 30, null], ['ff-income', 32, /PENDAPATAN DI LUAR USAHA/i],
+  ['ff-expense', 33, /BEBAN OPERASI LAINNYA/i],
+  ['pbt', 36, /LABA SEBELUM PAJAK/i], ['hh', 37, /DEPRESIASI.*AMORTISASI/i],
+]
+const STATEMENT_REAL_CODES: Record<string, string> = { aa: 'AA', bb: 'BB', cc: 'CC', dd: 'DD', ee: 'EE', ff: 'FF', gg: 'GG', hh: 'HH' }
+
+/** July is the verified cumulative REAL SD column in each commodity group. */
+export function parseEvaStatementReal(grid: unknown[][]): EvaStatementObservation[] {
+  const result: EvaStatementObservation[] = []
+  const columns: Array<[FinanceCommodity, number]> = [
+    ['karet', 11], ['teh', 26], ['robusta', 41], ['arabika', 56], ['edelweis', 71], ['bulk', 86],
+  ]
+  for (let start = 0; start < grid.length; start++) {
+    const estateCode = getLm13CellString(grid[start], 2)
+    if (!/^7K\d{2}$/.test(estateCode)) continue
+    for (const [commodity, column] of columns) {
+      if (parseLm13Number(getLm13Cell(grid[start + 1], column)).value !== 7) continue
+      for (const [accountId, offset, label] of STATEMENT_REAL_ROWS) {
+        const rowIndex = start + offset
+        const sourceCode = STATEMENT_REAL_CODES[accountId]
+        const valid = (!sourceCode || getLm13CellString(grid[rowIndex], 2).toUpperCase() === sourceCode)
+          && (!label || label.test(getLm13CellString(grid[rowIndex], 3)))
+        const raw = getLm13Cell(grid[rowIndex], column)
+        const parsed = parseLm13Number(raw)
+        result.push({ commodity, estateCode, accountId,
+          amount: valid && parsed.value !== null ? Math.round(parsed.value * 1_000) : null,
+          state: !valid ? 'error' : parsed.value !== null ? 'available' : parsed.isError ? 'error' : 'missing',
+          source: 'REAL SD', cell: realSdCellAudit(raw, rowIndex, column, null).cell })
+      }
+    }
+  }
+  return result
+}
+
+function statementRkapAccount(label: string, detail: string): string | null {
+  if (/^PENJUALAN BERSIH$/.test(label)) return 'aa'
+  if (/^BEBAN POKOK PENJUALAN$/.test(label)) return 'bb'
+  if (/^PERSEDIAAN AWAL$/.test(label)) return 'bb-opening'
+  if (/^BIAYA PRODUKSI$/.test(label)) return 'bb-production'
+  if (/^BEBAN PENYUSUTAN DAN AMORTISASI$/.test(label)) return 'bb-depreciation'
+  if (/^PERSEDIAAN AKHIR$/.test(label)) return 'bb-closing'
+  if (/^LABA KOTOR$/.test(label)) return 'gross'
+  if (/^BEBAN PEMASARAN DAN PENJUALAN$/.test(label)) return 'cc'
+  if (/^BEBAN UMUM DAN ADMINISTRASI$/.test(label)) return /KANREG|KANDIR/i.test(detail) ? 'dd-office' : 'dd-estate'
+  if (/LABA.*USAHA|LABA OPERASIONAL|^LABA OPERASI$/.test(label)) return 'operating'
+  if (/LABA.*SEBELUM (?:PAJAK|PPH)/.test(label)) return 'pbt'
+  if (/^BEBAN KEUANGAN$/.test(label)) return 'gg'
+  return null
+}
+
+/** REKAP rows are monthly Rp 000, summed once for January through July. */
+export function parseEvaStatementRkap(grid: unknown[][]): EvaStatementObservation[] {
+  const result: EvaStatementObservation[] = []
+  let commodity: FinanceCommodity | null = null
+  let estateName = ''
+  for (let index = 0; index < grid.length; index++) {
+    const row = grid[index]
+    const section = getLm13CellString(row, 2)
+    if (/LABA\s*\(RUGI\)\s*KOMODITI/i.test(section)) {
+      commodity = evaCommodityFromSheetName(section)
+      estateName = getLm13CellString(grid[index + 1], 2)
+    }
+    if (!commodity) continue
+    const isRekap = getLm13CellString(row, 1).toUpperCase() === 'REKAP'
+    const label = (getLm13CellString(row, 5) || getLm13CellString(row, 4)).toUpperCase()
+    const accountId = statementRkapAccount(label, getLm13CellString(row, 3))
+    if (!accountId) continue
+    let amount = 0; let observed = 0; let errors = 0
+    for (let column = 6; column <= 12; column++) {
+      const parsed = parseLm13Number(getLm13Cell(row, column))
+      if (parsed.value !== null) { amount += Math.round(parsed.value * 1_000); observed++ }
+      else if (parsed.isError) errors++
+    }
+    result.push({ commodity, ...(isRekap ? {} : { estateName }), accountId, amount: observed ? amount : null,
+      state: errors ? 'error' : observed === 7 ? 'available' : observed ? 'partial' : 'missing',
+      source: isRekap ? 'RKAP REKAP' : 'RKAP kebun', cell: `G${index + 1}:M${index + 1}` })
+  }
+  return result
 }
 
 /** A verified REAL profit observation at one cumulative reporting cut-off. */
@@ -172,8 +362,21 @@ export interface EvaProfitEstateValue {
   estateCode: string
   estateName: string
   grossProfit: number | null // Full IDR
+  netSales?: number | null
+  hpp?: number | null
+  hppSourceSigned?: number | null
+  operatingProfit?: number | null
   profitBeforeTax: number | null // Full IDR
   areaHa: number | null
+  /** Raw REAL SD account cells, kept independently from accounting reconciliation. */
+  sourceCells?: Partial<Record<'netSales' | 'hpp' | 'operatingProfit' | 'profitBeforeTax', {
+    cell: string
+    raw: string | number | null
+    normalized: number | null
+    unit: 'RP_000'
+    state: 'VALID_NONZERO' | 'VALID_ZERO' | 'MISSING_CELL' | 'SOURCE_ERROR'
+    reconciliation?: 'VERIFIED' | 'FAILED' | 'UNRESOLVED'
+  }>>
 }
 
 export interface EvaProfitCutoff {
@@ -181,11 +384,33 @@ export interface EvaProfitCutoff {
   commodity: FinanceCommodity
   sourceSheet: string
   status: FinanceDataStatus
+  /** Validity of Gross Profit alone; status retains the original combined P&L validation. */
+  grossProfitStatus?: FinanceDataStatus
   records: EvaProfitEstateValue[]
   warnings?: string[]
+  grossProfitWarnings?: string[]
+}
+
+export function grossProfitCutoffStatus(cutoff: EvaProfitCutoff | null | undefined): FinanceDataStatus {
+  return cutoff?.grossProfitStatus ?? cutoff?.status ?? 'unavailable'
 }
 
 const PROFIT_COMMODITIES: FinanceCommodity[] = ['karet', 'teh', 'robusta', 'arabika', 'edelweis', 'bulk']
+
+function realSdCellAudit(raw: unknown, rowIndex: number, columnIndex: number, normalized: number | null) {
+  const parsed = parseLm13Number(raw)
+  let column = columnIndex + 1
+  let letters = ''
+  while (column > 0) { column--; letters = String.fromCharCode(65 + column % 26) + letters; column = Math.floor(column / 26) }
+  return {
+    cell: `${letters}${rowIndex + 1}`,
+    raw: typeof raw === 'number' || typeof raw === 'string' ? raw : null,
+    normalized,
+    unit: 'RP_000' as const,
+    state: parsed.value === null ? parsed.isError ? 'SOURCE_ERROR' as const : 'MISSING_CELL' as const
+      : parsed.value === 0 ? 'VALID_ZERO' as const : 'VALID_NONZERO' as const,
+  }
+}
 
 function profitFromSource(value: unknown, multiplier: number): number | null {
   const parsed = parseLm13Number(value).value
@@ -200,13 +425,14 @@ export function parseEvaProfitDetailCutoffs(grid: unknown[][], sheetName: string
   let formulaErrorCutoff = false
   for (let month = 1; month <= 8; month++) {
     const start = (month - 1) * 20
-    const validBlock = !formulaErrorCutoff
-      && /^LABA\s+KOTOR$/i.test(getLm13CellString(grid[start + 9], 2))
+    const grossHeader = /^LABA\s+KOTOR$/i.test(getLm13CellString(grid[start + 9], 2))
+    const validBlock = !formulaErrorCutoff && grossHeader
       && /^LABA\s+SEBELUM\s+PPH$/i.test(getLm13CellString(grid[start + 16], 2))
     const records: EvaProfitEstateValue[] = []
     let partial = false
+    let grossPartial = false
     let formulaError = false
-    if (validBlock) {
+    if (grossHeader) {
       const width = Math.max(grid[start + 2]?.length ?? 0, grid[start + 4]?.length ?? 0)
       const seen = new Set<string>()
       for (let col = 3; col < width; col += 4) {
@@ -215,11 +441,13 @@ export function parseEvaProfitDetailCutoffs(grid: unknown[][], sheetName: string
         const realLabel = getLm13CellString(grid[start + 4], col)
         if (!name && !code) continue
         if (/REGIONAL\s*5/i.test(name) || code === '7K*') continue
-        if (!/^7K\d{2}$/i.test(code) || realLabel.toUpperCase() !== 'REAL' || seen.has(code)) {
+        const canonicalCode = verifiedEvaDetailCode(code, name)
+        if (!canonicalCode || realLabel.toUpperCase() !== 'REAL' || seen.has(canonicalCode)) {
           partial = true
+          grossPartial = true
           continue
         }
-        seen.add(code)
+        seen.add(canonicalCode)
         // A broken REAL formula anywhere in this estate's statement invalidates
         // the cut-off and every later block on this commodity sheet.
         if (Array.from({ length: 20 }, (_, offset) => getLm13Cell(grid[start + offset], col))
@@ -227,15 +455,18 @@ export function parseEvaProfitDetailCutoffs(grid: unknown[][], sheetName: string
         // The commodity detail cells use Rp 000, as in the existing EVA detail mapper.
         const grossProfit = profitFromSource(getLm13Cell(grid[start + 9], col), 1_000)
         const profitBeforeTax = profitFromSource(getLm13Cell(grid[start + 16], col), 1_000)
+        if (grossProfit === null) grossPartial = true
         if (grossProfit === null || profitBeforeTax === null) partial = true
-        records.push({ estateCode: code, estateName: name, grossProfit, profitBeforeTax, areaHa: null })
+        records.push({ estateCode: canonicalCode, estateName: name, grossProfit, profitBeforeTax, areaHa: null })
       }
     }
     if (formulaError) formulaErrorCutoff = true
     cutoffs.push({
-      month, commodity, sourceSheet: sheetName, records: formulaError ? [] : records,
+      month, commodity, sourceSheet: sheetName, records,
       status: !validBlock || formulaError || !records.length ? 'unavailable' : partial ? 'partial' : 'complete',
+      grossProfitStatus: !grossHeader || !records.length ? 'unavailable' : grossPartial ? 'partial' : 'complete',
       warnings: formulaError ? [`Rumus REAL pada blok ${month} di ${sheetName} bermasalah; periode berikutnya tidak digunakan.`] : undefined,
+      grossProfitWarnings: grossPartial ? [`Laba Kotor REAL pada blok ${month} di ${sheetName} belum lengkap.`] : [],
     })
   }
   return cutoffs
@@ -245,55 +476,113 @@ export function parseEvaProfitDetailCutoffs(grid: unknown[][], sheetName: string
 export function parseEvaProfitRealSdCutoffs(grid: unknown[][], detailCutoffs: EvaProfitCutoff[]): EvaProfitCutoff[] {
   const blocks = grid.map((row, start) => ({ row, start }))
     .filter(({ row }) => /^7K\d{2}$/.test(getLm13CellString(row, 2)))
-  const byCode = new Map(blocks.map((block) => [getLm13CellString(block.row, 2), block]))
+  const byCode = new Map<string, (typeof blocks)[number]>()
+  const duplicateCodes = new Set<string>()
+  for (const block of blocks) {
+    const code = getLm13CellString(block.row, 2)
+    if (byCode.has(code)) duplicateCodes.add(code)
+    else byCode.set(code, block)
+  }
+  for (const code of duplicateCodes) byCode.delete(code)
   const columns: Array<[FinanceCommodity, number, RegExp]> = [
     ['karet', 5, /KARET/i], ['teh', 20, /TEH/i],
     ['robusta', 35, /ROBUSTA/i], ['arabika', 50, /ARABIKA/i],
     ['edelweis', 65, /EDEL/i], ['bulk', 80, /BULK/i],
   ]
+  // A source estate can have a nonzero correction in one cutoff and an explicit
+  // zero in later cutoffs. Keep those later zero snapshots so the monthly
+  // difference is observable instead of treating the estate as absent.
+  const activeSourceCodes = new Map<FinanceCommodity, Set<string>>()
+  for (const [commodity, firstColumn] of columns) {
+    const active = new Set<string>()
+    for (const block of blocks) {
+      const code = getLm13CellString(block.row, 2)
+      if (duplicateCodes.has(code)) continue
+      if (Array.from({ length: 7 }, (_, index) => firstColumn + index).some((col) =>
+        [7, 16, 36].some((offset) => {
+          const value = parseLm13Number(getLm13Cell(grid[block.start + offset], col)).value
+          return value !== null && value !== 0
+        }))) active.add(code)
+    }
+    activeSourceCodes.set(commodity, active)
+  }
   const cutoffs: EvaProfitCutoff[] = []
 
   for (let month = 1; month <= 7; month++) {
     for (const [commodity, firstColumn, heading] of columns) {
       const expected = detailCutoffs.find((item) => item.month === month && item.commodity === commodity)
+      // Estate identity comes from the detail headers, not from the validity of
+      // that month's unrelated P&L formulas.
+      const knownRecords = [...new Map(detailCutoffs.filter((item) => item.commodity === commodity)
+        .flatMap((item) => item.records).map((record) => [record.estateCode, record])).values()]
       const col = firstColumn + month - 1
       const records: EvaProfitEstateValue[] = []
       const usedCodes = new Set<string>()
       const extraNames: string[] = []
       let incomplete = !expected || expected.status !== 'complete' || !blocks.length
+      let grossIncomplete = !knownRecords.length || !blocks.length
 
-      function readBlock(block: { row: unknown[]; start: number }, name: string): EvaProfitEstateValue {
+      function readBlock(block: { row: unknown[]; start: number }, name: string, detailGrossProfit: number | null = null): EvaProfitEstateValue {
         const { start } = block
-        if (!heading.test(getLm13CellString(grid[start + 2], col))
+        const invalidGrossLayout = !heading.test(getLm13CellString(grid[start + 2], col))
           || parseLm13Number(getLm13Cell(grid[start + 1], col)).value !== month
           || !/PENJUALAN\s+BERSIH/i.test(getLm13CellString(grid[start + 7], 3))
           || !/BEBAN\s+POKOK\s+PENJUALAN/i.test(getLm13CellString(grid[start + 16], 3))
-          || !/LABA\s+SEBELUM\s+PAJAK/i.test(getLm13CellString(grid[start + 36], 3))) incomplete = true
-        const sales = parseLm13Number(getLm13Cell(grid[start + 7], col)).value
-        const cogs = parseLm13Number(getLm13Cell(grid[start + 16], col)).value
-        const pbt = parseLm13Number(getLm13Cell(grid[start + 36], col)).value
-        if (sales === null || cogs === null || pbt === null) incomplete = true
+        if (invalidGrossLayout) { incomplete = true; grossIncomplete = true }
+        if (!/LABA\s+SEBELUM\s+PAJAK/i.test(getLm13CellString(grid[start + 36], 3))) incomplete = true
+        const salesRaw = getLm13Cell(grid[start + 7], col)
+        const cogsRaw = getLm13Cell(grid[start + 16], col)
+        const sales = invalidGrossLayout ? null : parseLm13Number(salesRaw).value
+        const cogs = invalidGrossLayout ? null : parseLm13Number(cogsRaw).value
+        const pbtRaw = getLm13Cell(grid[start + 36], col)
+        const pbt = parseLm13Number(pbtRaw).value
+        const operatingRows = Array.from({ length: 19 }, (_, index) => start + 17 + index)
+          .filter((rowIndex) => /^(?:LABA\s+(?:(?:\(RUGI\)\s*)?(?:OPERASI|OPERASIONAL|USAHA))|L\/?R\s+USAHA)/i.test(getLm13CellString(grid[rowIndex], 3)))
+        const operating = !invalidGrossLayout && operatingRows.length === 1
+          ? parseLm13Number(getLm13Cell(grid[operatingRows[0]!], col)).value : null
+        const hpp = cogs === null ? null : Math.abs(cogs)
+        const netSales = sales === null ? null : Math.round(sales * 1_000)
+        const hppAmount = hpp === null ? null : Math.round(hpp * 1_000)
+        const hppAudit = realSdCellAudit(cogsRaw, start + 16, col, hppAmount)
+        const reconciliation = detailGrossProfit === null || netSales === null || hppAmount === null ? 'UNRESOLVED'
+          : Math.abs(netSales - hppAmount - detailGrossProfit) <= 1_000 ? 'VERIFIED' : 'FAILED'
+        if (sales === null || cogs === null) { incomplete = true; grossIncomplete = true }
+        if (pbt === null) incomplete = true
         return {
           estateCode: getLm13CellString(block.row, 2), estateName: name,
-          grossProfit: sales === null || cogs === null ? null : Math.round((sales - cogs) * 1_000),
+          netSales,
+          hpp: hppAmount,
+          hppSourceSigned: cogs === null ? null : Math.round(cogs * 1_000),
+          operatingProfit: operating === null ? null : Math.round(operating * 1_000),
+          grossProfit: sales === null || hpp === null ? null : Math.round((sales - hpp) * 1_000),
           profitBeforeTax: pbt === null ? null : Math.round(pbt * 1_000), areaHa: null,
+          sourceCells: {
+            netSales: realSdCellAudit(salesRaw, start + 7, col, netSales),
+            hpp: { ...hppAudit, reconciliation },
+            profitBeforeTax: realSdCellAudit(pbtRaw, start + 36, col, pbt === null ? null : Math.round(pbt * 1_000)),
+            ...(operatingRows.length === 1 ? { operatingProfit: realSdCellAudit(
+              getLm13Cell(grid[operatingRows[0]!], col), operatingRows[0]!, col,
+              operating === null ? null : Math.round(operating * 1_000)) } : {}),
+          },
         }
       }
 
-      for (const record of expected?.records ?? []) {
+      for (const record of knownRecords) {
         const block = byCode.get(record.estateCode)
-        if (!block || usedCodes.has(record.estateCode)) { incomplete = true; continue }
+        if (!block || usedCodes.has(record.estateCode)) { incomplete = true; grossIncomplete = true; continue }
         usedCodes.add(record.estateCode)
-        records.push(readBlock(block, record.estateName))
+        const matchingDetailGross = expected?.records.find((item) => item.estateCode === record.estateCode)?.grossProfit ?? null
+        records.push(readBlock(block, record.estateName, matchingDetailGross))
       }
       // Preserve nonzero REAL SD allocations absent from commodity detail tabs.
       for (const block of blocks) {
         const code = getLm13CellString(block.row, 2)
-        if (usedCodes.has(code)) continue
+        if (usedCodes.has(code) || duplicateCodes.has(code)) continue
+        if (!activeSourceCodes.get(commodity)?.has(code)) continue
         const sales = parseLm13Number(getLm13Cell(grid[block.start + 7], col)).value
         const cogs = parseLm13Number(getLm13Cell(grid[block.start + 16], col)).value
         const pbt = parseLm13Number(getLm13Cell(grid[block.start + 36], col)).value
-        if ((!sales && !cogs && !pbt) || (sales === null && cogs === null && pbt === null)) continue
+        if (sales === null && cogs === null && pbt === null) continue
         const record = readBlock(block, getLm13CellString(block.row, 1).replace(/^Kebun\s+/i, ''))
         records.push(record)
         extraNames.push(record.estateName)
@@ -301,9 +590,13 @@ export function parseEvaProfitRealSdCutoffs(grid: unknown[][], detailCutoffs: Ev
       cutoffs.push({
         month, commodity, sourceSheet: 'REAL SD', records,
         status: !records.length ? 'unavailable' : incomplete ? 'partial' : 'complete',
+        grossProfitStatus: !records.length ? 'unavailable' : grossIncomplete ? 'partial' : 'complete',
         warnings: extraNames.length
           ? [`REAL SD memuat alokasi tambahan ${[...new Set(extraNames)].join(', ')} yang tidak ada di detail ${commodity}.`]
           : undefined,
+        grossProfitWarnings: extraNames.length
+          ? [`REAL SD memuat alokasi tambahan ${[...new Set(extraNames)].join(', ')} yang tidak ada di detail ${commodity}.`]
+          : [],
       })
     }
   }
@@ -328,12 +621,12 @@ export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: stri
   if (!expectedMonth || normalizeMonthName(getLm13CellString(grid[0], 0)) !== expectedMonth
     || !unitPattern.test(getLm13CellString(grid[2], 3))
     || !/LUAS\s*TM/i.test(getLm13CellString(grid[2], 2))
-    || !/KOTOR/i.test(getLm13CellString(grid[3], 3))
-    || !/SEBELUM\s+PAJAK/i.test(getLm13CellString(grid[3], 5))) return []
+    || !/KOTOR/i.test(getLm13CellString(grid[3], 3))) return []
 
   const byCommodity = new Map<FinanceCommodity, EvaProfitEstateValue[]>()
   const seen = new Set<string>()
   const partial = new Set<FinanceCommodity>()
+  const grossPartial = new Set<FinanceCommodity>()
   let commodity: FinanceCommodity | null = null
   for (let rowIndex = 0; rowIndex < grid.length; rowIndex++) {
     const row = grid[rowIndex] || []
@@ -345,20 +638,21 @@ export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: stri
       const grossHeader = getLm13CellString(grid[rowIndex + 2], 3)
       const pbtHeader = getLm13CellString(grid[rowIndex + 2], 5)
       commodity = candidate && unitPattern.test(unitHeader)
-        && /LUAS\s*TM/i.test(areaHeader) && /KOTOR/i.test(grossHeader)
-        && /SEBELUM\s+PAJAK/i.test(pbtHeader) ? candidate : null
+        && /LUAS\s*TM/i.test(areaHeader) && /KOTOR/i.test(grossHeader) ? candidate : null
+      if (commodity && !/SEBELUM\s+PAJAK/i.test(pbtHeader)) partial.add(commodity)
       continue
     }
     if (!commodity || !/^\d+$/.test(first)) continue
     const name = getLm13CellString(row, 1)
     if (!name || /REGIONAL\s*5|RAKYAT/i.test(name)) continue
-    const estate = resolveEstateInfo(name)
+    const estate = resolveEvaEstateInfo(name)
     const key = `${commodity}|${name.trim().toUpperCase()}`
     if (seen.has(key)) { partial.add(commodity); continue }
     seen.add(key)
     const area = parseLm13Number(getLm13Cell(row, 2)).value
     const grossProfit = profitFromSource(getLm13Cell(row, 3), multiplier)
     const profitBeforeTax = profitFromSource(getLm13Cell(row, 5), multiplier)
+    if (grossProfit === null) grossPartial.add(commodity)
     if (grossProfit === null || profitBeforeTax === null) partial.add(commodity)
     const list = byCommodity.get(commodity) ?? []
     list.push({ estateCode: estate.code, estateName: name, grossProfit, profitBeforeTax, areaHa: area !== null && area > 0 ? area : null })
@@ -369,6 +663,8 @@ export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: stri
     return {
       month: expectedMonth, commodity, sourceSheet: sheetName, records,
       status: !records.length ? 'unavailable' : partial.has(commodity) ? 'partial' : 'complete',
+      grossProfitStatus: !records.length ? 'unavailable' : grossPartial.has(commodity) ? 'partial' : 'complete',
+      grossProfitWarnings: [],
     }
   })
 }
@@ -424,16 +720,10 @@ function evaCommodityFromSheetName(sheetName: string): FinanceCommodity | null {
   return null
 }
 
-function detailMetricRow(grid: unknown[][], blockStart: number, offset: number, matcher: RegExp): number {
-  const expected = blockStart + offset
-  const expectedLabel = getLm13CellString(grid[expected], 0) || getLm13CellString(grid[expected], 1)
-  if (matcher.test(expectedLabel.toUpperCase())) return expected
-
-  for (let rowIndex = blockStart; rowIndex < Math.min(grid.length, blockStart + 20); rowIndex++) {
-    const label = (getLm13CellString(grid[rowIndex], 0) || getLm13CellString(grid[rowIndex], 1)).toUpperCase()
-    if (matcher.test(label)) return rowIndex
-  }
-  return expected
+export function evaRkapEstateIdentity(name: string): string {
+  // The Teh plan explicitly combines GGB and BNT into the Wonosari estate.
+  const normalized = name.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return normalized === 'WONOSARIGGBBNT' ? 'WONOSARI' : normalized
 }
 
 function findDetailEstateName(grid: unknown[][], startColumn: number): string {
@@ -456,21 +746,29 @@ export function parseEvaDetailSheet(grid: unknown[][], sheetName: string): EvaDe
   for (let startColumn = 3; startColumn + 1 < gridWidth; startColumn += 4) {
     const estateRaw = findDetailEstateName(grid, startColumn)
     if (!estateRaw) continue
-    const estateInfo = resolveEstateInfo(estateRaw)
+    const estateInfo = resolveEvaEstateInfo(estateRaw)
     const cumulative: Record<number, EvaDetailMetrics> = {}
     const monthly: Record<number, EvaDetailMetrics> = {}
+    const waterfallAccounts: NonNullable<EvaDetailEstateRecord['waterfallAccounts']> = {}
 
     for (let month = 1; month <= 12; month++) {
       const blockStart = (month - 1) * 20
       const rows = {
-        netSales: detailMetricRow(grid, blockStart, 7, /PENJUALAN\s+BERSIH/),
-        grossProfit: detailMetricRow(grid, blockStart, 9, /LABA\s+KOTOR/),
-        operatingProfit: detailMetricRow(grid, blockStart, 13, /LABA\s+OPERASI/),
-        profitBeforeTax: detailMetricRow(grid, blockStart, 16, /LABA\s+SEBELUM\s+(PPH|PAJAK)/),
+        netSales: waterfallRow(grid, blockStart, 7, /PENJUALAN\s+BERSIH/i),
+        grossProfit: waterfallRow(grid, blockStart, 9, /LABA\s+KOTOR/i),
+        operatingProfit: waterfallRow(grid, blockStart, 13, /LABA\s+OPERASI/i),
+        profitBeforeTax: waterfallRow(grid, blockStart, 16, /LABA\s+SEBELUM\s+(PPH|PAJAK)/i),
       }
       const values = emptyEvaDetailMetrics()
+      waterfallAccounts[month] = Object.fromEntries(EVA_WATERFALL_ROWS.map(([id, offset, matcher]) => {
+        const index = waterfallRow(grid, blockStart, offset, matcher)
+        const sourceRow = index === null ? [] : grid[index] || []
+        const real = index === null ? null : toFullIdr(sourceRow[startColumn])
+        const rkap = index === null ? null : toFullIdr(sourceRow[startColumn + 1])
+        return [id, { real, rkap }]
+      }))
       for (const key of Object.keys(rows) as Array<keyof typeof rows>) {
-        const row = grid[rows[key]] || []
+        const row = rows[key] === null ? [] : grid[rows[key]] || []
         values[key].real = toFullIdr(row[startColumn])
         values[key].rkap = toFullIdr(row[startColumn + 1])
       }
@@ -494,6 +792,7 @@ export function parseEvaDetailSheet(grid: unknown[][], sheetName: string): EvaDe
       isRegionalConsolidated: estateInfo.isRegionalConsolidated,
       cumulative,
       monthly,
+      waterfallAccounts,
     })
   }
 
@@ -590,6 +889,10 @@ export function parseEvaFormatOkSheet(grid: unknown[][], sheetName = 'FORMAT EVA
     if (txt.includes('OPERASIONAL') && c >= 6) colOpRkap = c
     if (txt.includes('PAJAK') && c >= 6) colPbtRkap = c
   }
+  // August FORMAT EVA declares Rp 000; September and October declare Rp Juta.
+  // Read the declared unit instead of applying the latter scale to every tab.
+  const realUnitHeader = getLm13CellString(grid[2], colGrossReal)
+  const realMultiplier = /RP\.?\s*0{3}\b/i.test(realUnitHeader) ? 1_000 : 1_000_000
 
   // Scan rows 4 onwards
   for (let r = 4; r < grid.length; r++) {
@@ -627,13 +930,11 @@ export function parseEvaFormatOkSheet(grid: unknown[][], sheetName = 'FORMAT EVA
     if (upperLabel.includes('BULK')) { currentCommodity = 'bulk'; excludedSection = false; continue }
     if (excludedSection) continue
 
-    // Parse metric cells (Unit in source: Rp Juta or Rp 000; stored in Full IDR: if val is in Juta multiply by 1e6)
-    // We check scale: if val is e.g. 5,000, 5,000 juta = 5 miliar. If value < 100,000 it's likely Rp Juta
+    // Normalize using the unit declared above the REAL columns.
     function parseProfit(colIdx: number): number | null {
       const p = parseLm13Number(getLm13Cell(row, colIdx))
       if (p.value === null) return null
-      // Convert Rp. Juta to Full IDR
-      return Math.round(p.value * 1_000_000)
+      return Math.round(p.value * realMultiplier)
     }
 
     const luasTm = parseLm13Number(getLm13Cell(row, 2)).value
@@ -645,7 +946,7 @@ export function parseEvaFormatOkSheet(grid: unknown[][], sheetName = 'FORMAT EVA
     const opRkap = hasPerHaColumns ? null : parseProfit(colOpRkap)
     const pbtRkap = hasPerHaColumns ? null : parseProfit(colPbtRkap)
 
-    const estateInfo = resolveEstateInfo(label)
+    const estateInfo = resolveEvaEstateInfo(label)
     const record: EvaSnapshotRecord = {
       estateCode: estateInfo.code,
       estateName: estateInfo.name,
@@ -726,7 +1027,7 @@ export function parseEvaRealSdSheet(grid: unknown[][]): EvaRealSdResult {
     if (!isAccountAA) continue
 
     const estateRaw = colA || colB || 'EST'
-    const estateInfo = resolveEstateInfo(estateRaw)
+    const estateInfo = resolveEvaEstateInfo(estateRaw)
 
     const monthlySales: Record<number, number | null> = {}
     // Columns F..Q (indexes 5..16) = Jan..Dec
@@ -774,26 +1075,73 @@ export function parseEvaRkapSheet(grid: unknown[][]): EvaRkapResult {
   // G:R cells are monthly plans; a dash is unavailable, whereas numeric 0 is 0.
   if (grid.some((row) => /LABA\s*\(RUGI\)\s*KOMODITI/i.test(String(row?.[2] || '')))) {
     const monthlyNetSalesByCommodity = new Map<FinanceCommodity, Record<number, number | null>>()
+    const monthlyNetSalesByEstateCommodity = new Map<FinanceCommodity, Map<string, Record<number, number | null>>>()
     const monthlyOperatingProfitByCommodity = new Map<FinanceCommodity, Record<number, number | null>>()
     const monthlyGrossProfitByCommodity = new Map<FinanceCommodity, Record<number, number | null>>()
+    const monthlyGrossProfitByEstateCommodity = new Map<FinanceCommodity, Map<string, Record<number, number | null>>>()
+    const monthlyHppByEstateCommodity = new Map<FinanceCommodity, Map<string, Record<number, number | null>>>()
+    const monthlyOperatingProfitByEstateCommodity = new Map<FinanceCommodity, Map<string, Record<number, number | null>>>()
     const monthlyProfitBeforeTaxByCommodity = new Map<FinanceCommodity, Record<number, number | null>>()
+    const monthlyProfitBeforeTaxByEstateCommodity = new Map<FinanceCommodity, Map<string, Record<number, number | null>>>()
+    const matrixReportingGroups = new Map<FinanceCommodity, Map<string, { label: string; estateCodes: string[] }>>()
+    const duplicateEstateKeys = new Map<typeof monthlyGrossProfitByEstateCommodity, Map<FinanceCommodity, Set<string>>>()
     const monthlyBppByCommodity = new Map<FinanceCommodity, Record<number, number | null>>()
     const monthlyNetSalesRkap: Record<number, number | null> = {}
     let annualNetSalesRkap: number | null = null
     let currentCommodity: FinanceCommodity | null = null
-    for (const row of grid) {
+    let currentEstate = ''
+    for (let rowIndex = 0; rowIndex < grid.length; rowIndex++) {
+      const row = grid[rowIndex]
       const section = String(row?.[2] || '')
       if (/LABA\s*\(RUGI\)\s*KOMODITI/i.test(section)) {
         currentCommodity = evaCommodityFromSheetName(section)
+        currentEstate = getLm13CellString(grid[rowIndex + 1], 2)
+        const grouped = /^(.+?)\s*\(([^)]+)\)\s*$/.exec(currentEstate)
+        if (currentCommodity && grouped) {
+          const names = [grouped[1]!, ...grouped[2]!.split('+').map((part) => part.trim())]
+          const codes = names.map((name) => resolveEvaEstateInfo(name).code)
+          if (names.length > 1 && codes.every((code) => /^7K\d{2}$/.test(code))
+            && new Set(codes).size === codes.length) {
+            const groups = matrixReportingGroups.get(currentCommodity) ?? new Map()
+            groups.set(evaRkapEstateIdentity(currentEstate), { label: currentEstate, estateCodes: codes })
+            matrixReportingGroups.set(currentCommodity, groups)
+          }
+        }
       }
-      if (!currentCommodity || String(row?.[1] || '').trim().toUpperCase() !== 'REKAP') continue
+      if (!currentCommodity) continue
       const label = String(row?.[5] || row?.[4] || row?.[2] || '').trim().toUpperCase()
+      const isRekap = String(row?.[1] || '').trim().toUpperCase() === 'REKAP'
+      const estatePlans = label === 'PENJUALAN BERSIH' ? monthlyNetSalesByEstateCommodity
+        : label === 'BEBAN POKOK PENJUALAN' ? monthlyHppByEstateCommodity
+        : label === 'LABA KOTOR' ? monthlyGrossProfitByEstateCommodity
+        : /LABA\s*\(RUGI\)\s*USAHA|LABA OPERASIONAL|^LABA OPERASI$/.test(label) ? monthlyOperatingProfitByEstateCommodity
+        : /^LABA\s*\(RUGI\)\s*SEBELUM PAJAK$|^LABA SEBELUM PPH$/.test(label)
+          ? monthlyProfitBeforeTaxByEstateCommodity : null
+      if (!isRekap && estatePlans && currentEstate && !/^KORPORAT$|^\.+$/.test(currentEstate.toUpperCase())) {
+        const key = evaRkapEstateIdentity(currentEstate)
+        const values: Record<number, number | null> = {}
+        for (let month = 1; month <= 12; month++) {
+          const parsed = parseLm13Number(row?.[5 + month])
+          values[month] = parsed.value === null ? null : Math.round(parsed.value * 1_000)
+        }
+        const estates = estatePlans.get(currentCommodity) ?? new Map<string, Record<number, number | null>>()
+        const duplicateByCommodity = duplicateEstateKeys.get(estatePlans) ?? new Map<FinanceCommodity, Set<string>>()
+        const duplicates = duplicateByCommodity.get(currentCommodity) ?? new Set<string>()
+        if (estates.has(key) || duplicates.has(key)) {
+          estates.delete(key)
+          duplicates.add(key)
+        } else estates.set(key, values)
+        estatePlans.set(currentCommodity, estates)
+        duplicateByCommodity.set(currentCommodity, duplicates)
+        duplicateEstateKeys.set(estatePlans, duplicateByCommodity)
+      }
+      if (!isRekap) continue
       let target: Map<FinanceCommodity, Record<number, number | null>> | null = null
       if (label === 'PENJUALAN BERSIH') target = monthlyNetSalesByCommodity
       else if (label === 'BEBAN POKOK PENJUALAN') target = monthlyBppByCommodity
       else if (/^LABA KOTOR$/.test(label)) target = monthlyGrossProfitByCommodity
       else if (/^LABA\s*\(RUGI\)\s*SEBELUM PAJAK$|^LABA SEBELUM PPH$/.test(label)) target = monthlyProfitBeforeTaxByCommodity
-      else if (/LABA\s*\(RUGI\)\s*USAHA|LABA OPERASIONAL/.test(label)) target = monthlyOperatingProfitByCommodity
+      else if (/LABA\s*\(RUGI\)\s*USAHA|LABA OPERASIONAL|^LABA OPERASI$/.test(label)) target = monthlyOperatingProfitByCommodity
       if (!target) continue
       const values: Record<number, number | null> = {}
       for (let month = 1; month <= 12; month++) {
@@ -822,6 +1170,43 @@ export function parseEvaRkapSheet(grid: unknown[][]): EvaRkapResult {
       }
       monthlyGrossProfitByCommodity.set(commodity, gross)
     }
+    const clonePlans = (plans: Map<FinanceCommodity, Map<string, Record<number, number | null>>>) =>
+      new Map([...plans].map(([commodity, estates]) => [commodity,
+        new Map([...estates].map(([name, months]) => [name, { ...months }]))]))
+    const matrixEstatePlans = {
+      netSales: clonePlans(monthlyNetSalesByEstateCommodity),
+      hpp: clonePlans(monthlyHppByEstateCommodity),
+      grossProfit: clonePlans(monthlyGrossProfitByEstateCommodity),
+      operatingProfit: clonePlans(monthlyOperatingProfitByEstateCommodity),
+      profitBeforeTax: clonePlans(monthlyProfitBeforeTaxByEstateCommodity),
+    }
+    const matrixRekapMatches: NonNullable<EvaRkapResult['matrixRekapMatches']> = {}
+    // The estate sections and REKAP are both monthly Rp 000. Validate each
+    // month independently, allowing the source's per-estate rounding only.
+    for (const [metric, estatePlans, commodityPlans] of [
+      ['netSales', monthlyNetSalesByEstateCommodity, monthlyNetSalesByCommodity],
+      ['hpp', monthlyHppByEstateCommodity, monthlyBppByCommodity],
+      ['grossProfit', monthlyGrossProfitByEstateCommodity, monthlyGrossProfitByCommodity],
+      ['operatingProfit', monthlyOperatingProfitByEstateCommodity, monthlyOperatingProfitByCommodity],
+      ['profitBeforeTax', monthlyProfitBeforeTaxByEstateCommodity, monthlyProfitBeforeTaxByCommodity],
+    ] as const) {
+      const matches = new Map<FinanceCommodity, Record<number, boolean>>()
+      matrixRekapMatches[metric] = matches
+      for (const [commodity, estates] of estatePlans) {
+        const rekap = commodityPlans.get(commodity)
+        const months: Record<number, boolean> = {}
+        matches.set(commodity, months)
+        for (let month = 1; month <= 12; month++) {
+          const values = [...estates.values()].map((plan) => plan[month]).filter((value): value is number => value !== null && Number.isFinite(value))
+          const target = rekap?.[month]
+          const matched = target !== null && target !== undefined && values.length > 0
+            && Math.abs(values.reduce((sum, value) => sum + value, 0) - target) <= values.length * 1_000
+          months[month] = matched
+          if (matched) continue
+          for (const plan of estates.values()) plan[month] = null
+        }
+      }
+    }
     for (let month = 1; month <= 12; month++) {
       monthlyNetSalesRkap[month] = null
       for (const values of monthlyNetSalesByCommodity.values()) {
@@ -834,9 +1219,18 @@ export function parseEvaRkapSheet(grid: unknown[][]): EvaRkapResult {
       monthlyNetSalesRkap,
       annualNetSalesRkap,
       monthlyNetSalesByCommodity,
+      monthlyNetSalesByEstateCommodity,
+      monthlyHppByCommodity: monthlyBppByCommodity,
+      monthlyHppByEstateCommodity,
       monthlyOperatingProfitByCommodity,
       monthlyGrossProfitByCommodity,
+      monthlyGrossProfitByEstateCommodity,
+      monthlyOperatingProfitByEstateCommodity,
       monthlyProfitBeforeTaxByCommodity,
+      monthlyProfitBeforeTaxByEstateCommodity,
+      matrixEstatePlans,
+      matrixRekapMatches,
+      matrixReportingGroups,
     }
   }
 
@@ -865,7 +1259,7 @@ export function parseEvaRkapSheet(grid: unknown[][]): EvaRkapResult {
     if (!isSales) continue
 
     const estateRaw = colA || colB || 'EST'
-    const estateInfo = resolveEstateInfo(estateRaw)
+    const estateInfo = resolveEvaEstateInfo(estateRaw)
 
     const monthlySales: Record<number, number | null> = {}
     // Columns G..R (indexes 6..17) = Jan..Dec
@@ -953,7 +1347,14 @@ export function combineEvaData(
     snapshot,
     realSd,
     rkap,
+    estateGrossProfitRkapByCommodity: rkap?.monthlyGrossProfitByEstateCommodity,
+    estateNetSalesRkapByCommodity: rkap?.monthlyNetSalesByEstateCommodity,
+    estateHppRkapByCommodity: rkap?.monthlyHppByEstateCommodity,
+    estateOperatingProfitRkapByCommodity: rkap?.monthlyOperatingProfitByEstateCommodity,
+    estateProfitBeforeTaxRkapByCommodity: rkap?.monthlyProfitBeforeTaxByEstateCommodity,
     monthlySalesByEstate,
     detailByCommodity,
+    statementReal: realSdGrid ? parseEvaStatementReal(realSdGrid) : undefined,
+    statementRkap: rkapGrid ? parseEvaStatementRkap(rkapGrid) : undefined,
   }
 }

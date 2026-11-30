@@ -58,8 +58,8 @@ export default defineNuxtConfig({
   echarts: {
     // Nuxt renders charts as SVG on the server, then the browser uses Canvas.
     renderer: ['canvas', 'svg'],
-    charts: ['BarChart', 'LineChart', 'PieChart', 'ScatterChart', 'GaugeChart', 'TreemapChart', 'SunburstChart'],
-    components: ['GridComponent', 'TooltipComponent', 'LegendComponent', 'TitleComponent', 'DataZoomComponent', 'MarkLineComponent', 'MarkPointComponent', 'GraphicComponent']
+    charts: ['BarChart', 'LineChart', 'PieChart', 'ScatterChart', 'CustomChart', 'GaugeChart', 'TreemapChart', 'SunburstChart'],
+    components: ['GridComponent', 'TooltipComponent', 'LegendComponent', 'TitleComponent', 'DataZoomComponent', 'MarkLineComponent', 'MarkPointComponent', 'MarkAreaComponent', 'GraphicComponent']
   },
 
   vite: {

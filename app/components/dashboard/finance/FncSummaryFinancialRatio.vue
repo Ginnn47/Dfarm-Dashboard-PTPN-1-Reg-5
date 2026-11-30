@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import VChart from 'vue-echarts'
@@ -20,6 +20,7 @@ import type {
   FinanceSummaryData,
 } from '../../../../shared/api/finance.ts'
 import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
+import { financeRangeLabel } from '~/utils/financeRangeLabel'
 
 interface RatioItem {
   id: 'absorption' | 'costRevenue' | 'grossMargin'
@@ -67,11 +68,7 @@ const ratios = computed<RatioItem[]>(() => [
   },
 ])
 
-const periodLabel = computed(() =>
-  props.meta
-    ? `${props.meta.monthName} ${props.meta.year} · ${props.meta.periodBasis === 'cumulative' ? 'Kumulatif YTD' : 'Bulanan'}`
-    : 'Periode sesuai filter Finance',
-)
+const periodLabel = computed(() => financeRangeLabel(props.meta))
 
 const monthNames = [
   'Januari',
@@ -103,7 +100,8 @@ function tooltipStatusData(item: RatioItem): string {
   if (item.metric.real === null || item.metric.availability?.status === 'unavailable') {
     return 'Tidak tersedia'
   }
-  const period = effectivePeriod(item)
+  const period = props.meta?.analysisRange && !item.metric.availability?.isFallback
+    ? periodLabel.value : effectivePeriod(item)
   if (period === 'Tidak tersedia') return 'Tidak tersedia'
   const qualifiers = [
     item.metric.availability?.isFallback ? 'fallback' : null,
@@ -337,9 +335,7 @@ function gaugeOption(item: RatioItem) {
   <section class="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6" aria-labelledby="finance-ratio-title">
     <div class="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-center">
       <div class="flex items-start gap-3">
-        <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-500">
-          <HugeiconsIcon :icon="PercentCircleIcon" :size="19" :stroke-width="2.2" />
-        </span>
+        <HugeiconsIcon :icon="PercentCircleIcon" :size="30" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
         <div>
           <h2 id="finance-ratio-title" class="text-lg font-extrabold tracking-tight text-slate-900">
             Integrated Financial Ratio
@@ -396,10 +392,10 @@ function gaugeOption(item: RatioItem) {
             <!-- Header: Icon + Title + Info Icon -->
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex min-w-0 items-center gap-2">
-                <HugeiconsIcon :icon="headerIcon(item)" :size="18" :stroke-width="2.2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
+                <HugeiconsIcon :icon="headerIcon(item)" :size="18" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
                 <h4 class="text-sm font-bold text-slate-900 truncate">{{ item.label }}</h4>
               </div>
-              <HugeiconsIcon :icon="InformationCircleIcon" :size="16" class="shrink-0 text-slate-400" aria-hidden="true" />
+              <HugeiconsIcon :icon="InformationCircleIcon" :size="16" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
             </div>
 
             <!-- BLOCK A — MAIN RESULT -->
@@ -429,7 +425,7 @@ function gaugeOption(item: RatioItem) {
             <!-- BLOCK B — FORMULA AND CALCULATION -->
             <div class="mt-3 space-y-1.5 rounded-xl border border-[#FFDCC6] bg-[#FFF9F5] p-3">
               <div class="flex items-center gap-1.5">
-                <HugeiconsIcon :icon="CalculatorIcon" :size="14" :stroke-width="2.2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
+                <HugeiconsIcon :icon="CalculatorIcon" :size="14" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
                 <span class="text-xs font-bold text-slate-900">Rumus</span>
               </div>
               <p class="text-[11px] font-medium leading-snug text-slate-600">
@@ -452,7 +448,7 @@ function gaugeOption(item: RatioItem) {
                 class="flex items-start justify-between gap-3 border-b border-slate-100 py-2.5 text-xs last:border-b-0"
               >
                 <div class="flex min-w-0 items-center gap-2 font-medium text-slate-600">
-                  <HugeiconsIcon :icon="detail.icon" :size="15" :stroke-width="2.2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
+                  <HugeiconsIcon :icon="detail.icon" :size="15" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
                   <span class="truncate">{{ detail.label }}</span>
                 </div>
                 <span

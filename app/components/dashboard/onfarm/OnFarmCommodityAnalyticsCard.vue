@@ -45,14 +45,14 @@ watch(dimensionMode, () => {
 
 // Palette: Ocean Earthy Glow
 const OCEAN_EARTHY_GLOW = [
-  '#2A9D8F', // Top 1: Persian Green / Teal
-  '#287271', // Top 2: Pine Teal
-  '#E9C46A', // Top 3: Saffron Gold
-  '#8AB17D', // Top 4: Sage Green
-  '#F4A261', // Top 5: Sandy Earth Orange
-  '#F0E3D8', // Top 6: Soft Sand Glow
-  '#00E285',
-]
+  '#6A994E', // Leaf Green
+  '#A7C957', // Lime Green
+  '#F2E8CF', // Soft Cream
+  '#DB504A', // Terracotta Red
+  '#FF6F59', // Coral Orange
+  '#B9E9EB', // Soft Aqua
+  '#386641', // Dark Forest Green
+];
 
 // Dynamic items based on active switch mode
 const activeItems = computed(() => {

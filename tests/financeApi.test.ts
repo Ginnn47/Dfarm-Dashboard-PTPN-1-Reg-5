@@ -7,6 +7,7 @@ import {
   getFinanceCashCostDashboard,
   clearFinanceCache,
   buildFinanceSummaryData,
+  buildJulyProfitLoss,
   buildFinanceCashCostData,
   getProfitRkapYtd,
   getMatchedProfitRealYtd,
@@ -18,6 +19,128 @@ import type { FinanceGoogleSourceConfig } from '../server/utils/financeSourceCon
 import { combineEvaData, parseEvaFormatOkSheet } from '../server/utils/financeEvaMapper.ts'
 import { parseLm13Sheet } from '../server/utils/financeLm13Mapper.ts'
 import { FINANCE_COMMODITY_LIST, type FinanceCommodity } from '../shared/api/finance.ts'
+
+test('Profit & Loss fixes July YTD and shares one REAL SD value across chart, rows, and KPIs', () => {
+  const evaData = combineEvaData()
+  const monthly = Object.fromEntries(Array.from({ length: 7 }, (_, index) => [index + 1, {
+    netSales: { real: 10, rkap: 10 }, grossProfit: { real: 4, rkap: 4 },
+    operatingProfit: { real: 1, rkap: 1 }, profitBeforeTax: { real: 0, rkap: 0 },
+  }]))
+  const cumulative = Object.fromEntries(Array.from({ length: 7 }, (_, index) => [index + 1, {
+    netSales: { real: (index + 1) * 10, rkap: (index + 1) * 10 },
+    grossProfit: { real: (index + 1) * 4, rkap: (index + 1) * 4 },
+    operatingProfit: { real: index + 1, rkap: index + 1 },
+    profitBeforeTax: { real: 0, rkap: 0 },
+  }]))
+  evaData.detailByCommodity.set('karet', { sheetName: 'KARET', commodity: 'karet',
+    records: [{ estateCode: '7K01', estateName: 'Pasewaran', isRegionalConsolidated: false, monthly, cumulative }],
+    monthlyTotals: monthly, cumulativeTotals: cumulative })
+  evaData.rkap = { sheetName: 'RKAP', accountRecords: [], monthlyNetSalesRkap: {}, annualNetSalesRkap: null,
+    monthlyNetSalesByCommodity: new Map([['karet', Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i + 1, 10]))]]),
+    monthlyHppByCommodity: new Map([['karet', Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i + 1, 6]))]]),
+    monthlyGrossProfitByCommodity: new Map([['karet', Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i + 1, 4]))]]),
+    monthlyOperatingProfitByCommodity: new Map([['karet', Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i + 1, 1]))]]),
+  }
+  evaData.estateGrossProfitRkapByCommodity = new Map([['karet', new Map([['PASEWARAN',
+    Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i + 1, 4]))]])]])
+  evaData.estateOperatingProfitRkapByCommodity = new Map([['karet', new Map([['PASEWARAN',
+    Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i + 1, 1]))]])]])
+  const source = Array.from({ length: 7 }, (_, index) => ({ month: index + 1, commodity: 'karet' as const,
+    sourceSheet: 'REAL SD', status: 'complete' as const, records: [{ estateCode: '7K01', estateName: 'Pasewaran',
+      netSales: (index + 1) * 10, hpp: (index + 1) * 6, hppSourceSigned: (index + 1) * 6,
+      grossProfit: (index + 1) * 4, operatingProfit: index + 1, profitBeforeTax: 0, areaHa: null }] }))
+  const ingested = { lm13Records: parseLm13Sheet('LM 13 KRT', createSyntheticFinanceGrids().lm13Grid).records,
+    evaData, evaRealSdCutoffs: source, evaProfitCutoffs: source,
+    evaGrossProfitCutoffs: source, retrievedAt: '2026-11-25T00:00:00.000Z' }
+  const profit = buildJulyProfitLoss(ingested, { period: 10, rangeStart: 8, rangeEnd: 10,
+    commodity: 'karet', basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(profit.effectivePeriod?.month, 7)
+  assert.deepEqual(profit.monthly.map((point) => point.month), [1, 2, 3, 4, 5, 6, 7])
+  assert.equal(profit.profitabilityMatrix[0]?.grossProfit.real, 28, 'matrix row remains July YTD')
+  assert.equal(profit.profitabilityIdentityAudit?.sourceObservationCount, 1)
+  assert.equal(profit.profitabilityIdentityAudit?.presentationCount, 1)
+  assert.deepEqual(profit.profitabilityIdentityAudit?.unmatchedPresentation, [])
+  assert.deepEqual(profit.profitabilityMatrix[0]?.grossProfitMonthlyTrend?.map((point) => point.comparison.real),
+    Array(7).fill(4), 'matrix chart receives monthly movements under an October global cutoff')
+  assert.deepEqual(profit.profitabilityMatrix[0]?.grossProfitMonthlyTrend?.map((point) => point.comparison.rkap),
+    Array(7).fill(4), 'each monthly point compares against its own RKAP month')
+  assert.deepEqual(profit.profitabilityMatrix[0]?.grossProfitYtdTrend?.map((point) => point.comparison.real),
+    [4, 8, 12, 16, 20, 24, 28], 'matrix YTD chart uses cumulative REAL cutoffs')
+  assert.deepEqual(profit.profitabilityMatrix[0]?.grossProfitYtdTrend?.map((point) => point.comparison.rkap),
+    [4, 8, 12, 16, 20, 24, 28], 'matrix YTD chart sums matched monthly RKAP once')
+  assert.equal(profit.profitabilityMatrix[0]?.grossProfitYtdTrend?.[6]?.comparison.real,
+    profit.profitabilityMatrix[0]?.grossProfit.real, 'July matrix chart agrees with its lead value')
+  assert.equal(profit.monthly[6]?.summaryValues.netSales.real, 70)
+  assert.equal(profit.monthly[6]?.summaryValues.hpp?.real, 42)
+  assert.equal(profit.monthly[6]?.summaryValues.hpp?.rkap, 42)
+  assert.deepEqual(profit.monthly[6]?.leadBudgetCoverage?.hpp, {
+    observed: 7, expected: 7, observedAmount: 42, source: 'RKAP', comparable: true,
+  })
+  assert.equal(profit.comparison[1]?.metric.real, 42)
+  assert.equal(profit.waterfall.length, 12)
+  assert.equal(profit.waterfall.find((step) => step.id === 'cogs')?.real, -42,
+    'the missing COGS row is derived from matching EVA sales and gross profit')
+  assert.equal(profit.waterfall.find((step) => step.id === 'cogs')?.realOrigin, 'fallback')
+  const hppPlan = evaData.rkap.monthlyHppByCommodity!.get('karet')!
+  hppPlan[7] = 2_000
+  const incomparable = buildJulyProfitLoss(ingested, { period: 10, commodity: 'karet',
+    basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(incomparable.comparison[1]?.metric.variance, -1_994,
+    'the observed REAL and RKAP remain visible even when REKAP and detail disagree')
+  assert.equal(incomparable.comparison[1]?.metric.status, 'partial')
+  assert.ok(incomparable.sourceWarnings.some((warning) => warning.includes('hpp RKAP Juli')))
+  assert.equal(incomparable.waterfall.find((step) => step.id === 'cogs')?.real, -42,
+    'the EVA fallback remains independent of the changed RKAP plan')
+  assert.equal(incomparable.waterfall.find((step) => step.id === 'cogs')?.rkap, -42,
+    'the EVA detail fallback does not borrow the altered REKAP HPP plan')
+  assert.equal(incomparable.statement.find((item) => item.id === 'operating-expense-bridge')?.metric.real, 21)
+  assert.deepEqual(incomparable.expenseStructure.map((item) => item.id),
+    ['cogs', 'selling-expense', 'admin-expense', 'other-operating-expense', 'finance-expense'])
+  hppPlan[7] = null
+  const partialBudget = buildJulyProfitLoss(ingested, { period: 10, commodity: 'karet',
+    basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(partialBudget.comparison[1]?.metric.rkap, 36, 'six observed RKAP months are retained')
+  assert.equal(partialBudget.comparison[1]?.metric.variance, 6)
+  assert.equal(partialBudget.comparison[1]?.metric.achievementPercent, 116.7)
+  assert.equal(partialBudget.comparison[1]?.metric.status, 'partial')
+  hppPlan[7] = 6
+  const estate = buildJulyProfitLoss(ingested, { period: 10, commodity: 'karet', estate: '7K01',
+    basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(estate.comparison[1]?.metric.real, 42)
+  assert.equal(estate.profitabilityMatrix[0]?.grossProfitMonthlyTrend?.[6]?.comparison.real, 4)
+  assert.equal(estate.profitabilityMatrix[0]?.grossProfitYtdTrend?.[6]?.comparison.real, 28)
+  assert.equal(estate.comparison[1]?.metric.rkap, null, 'commodity budget is not distributed to an estate')
+  assert.equal(estate.monthly[6]?.leadBudgetCoverage?.hpp?.observedAmount, null)
+
+  source[2]!.records[0]!.grossProfit = null
+  const gap = buildJulyProfitLoss(ingested, { period: 10, commodity: 'karet',
+    basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(gap.profitabilityMatrix[0]?.grossProfitYtdTrend?.[2]?.comparison.real, null,
+    'a missing YTD cutoff remains a gap, not zero or a monthly delta')
+  assert.equal(gap.profitabilityMatrix[0]?.grossProfitYtdTrend?.[2]?.comparison.rkap, 12)
+  source[2]!.records[0]!.grossProfit = 12
+
+  for (const cutoff of source) cutoff.records[0]!.operatingProfit = null
+  const detailOperating = buildJulyProfitLoss(ingested, { period: 10, commodity: 'karet',
+    basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(detailOperating.monthly[6]?.summaryValues.operatingProfit.real, 7)
+  assert.equal(detailOperating.monthly[6]?.leadCoverage?.operatingProfit?.source, 'EVA_DETAIL')
+
+  const detail = evaData.detailByCommodity.get('karet')!
+  detail.records.push({ ...detail.records[0]!, estateCode: '7K02', estateName: 'Second Estate' })
+  const partial = buildJulyProfitLoss(ingested, { period: 10, commodity: 'karet',
+    basis: 'cumulative', comparison: 'rkap' })
+  assert.equal(partial.monthly[6]?.summaryValues.hpp?.real, 42, 'observed REAL remains visible')
+  assert.equal(partial.monthly[6]?.summaryValues.hpp?.rkap, 42, 'observed RKAP remains visible')
+  assert.equal(partial.monthly[6]?.summaryValues.hpp?.status, 'partial')
+  assert.equal(partial.monthly[6]?.summaryValues.hpp?.variance, 0, 'observed values remain comparable in the visual')
+  assert.equal(partial.monthly[6]?.summaryValues.hpp?.achievementPercent, 100)
+  assert.ok(partial.sourceWarnings.some((warning) => warning.includes('hpp REAL SD Juli: 1/2')),
+    'the incomplete estate population is explained in Catatan cakupan sumber')
+  assert.deepEqual(partial.monthly[6]?.leadCoverage?.hpp, {
+    observed: 1, expected: 2, partialAmount: 42, source: 'REAL SD', cohortKey: 'karet/7K01',
+  })
+})
 
 test('Profit RKAP YTD returns complete, partial, and unavailable observed sums with coverage', () => {
   const plans = new Map<FinanceCommodity, Record<number, number | null>>(
@@ -126,11 +249,11 @@ test('Finance Summary selects REAL SD for a discrepant cutoff and retains matchi
   assert.equal(january?.profitBeforeTaxReal, 3_000_000 - 9_498_500_000)
   assert.deepEqual(january?.profitSourceSheets, ['REAL SD'])
   assert.equal(response.data.payload.profitComposition.totalReal, 6_000_000)
-  assert.deepEqual([...response.data.payload.profitComposition.sourceSheets].sort(), [...sheets].sort())
+  assert.deepEqual(response.data.payload.profitComposition.sourceSheets, ['REAL SD'])
   assert.match(january?.profitSourceWarnings.join(' ') ?? '', /alokasi tambahan/)
   assert.equal(february?.grossProfitReal, 6_000_000)
   assert.equal(february?.profitBeforeTaxReal, 3_000_000)
-  assert.deepEqual([...(february?.profitSourceSheets ?? [])].sort(), [...sheets].sort())
+  assert.deepEqual(february?.profitSourceSheets, ['REAL SD'])
 })
 
 test('Finance Summary ingests August FORMAT EVA as YTD profit and per-Ha without shifting months', async () => {
@@ -155,6 +278,8 @@ test('Finance Summary ingests August FORMAT EVA as YTD profit and per-Ha without
     { config, accessTokenProvider: async () => 'test_token', mockReader },
     { period: 10, commodity: 'all', basis: 'cumulative', comparison: 'rkap' }, 'req_august',
   )
+  assert.equal(response.meta.reportingPeriod.month, 10)
+  assert.equal(response.data.payload.profitLoss.effectivePeriod?.month, 7)
   const months = response.data.payload.monthlyTrends
   assert.deepEqual(months.map((item) => item.month), Array.from({ length: 12 }, (_, index) => index + 1))
   assert.equal(months[7]?.grossProfitReal, 6_000_000)
@@ -183,6 +308,32 @@ test('Finance Summary serializes cumulative REAL profit and per-Ha trends withou
   assert.equal(data.monthlyTrends[8]?.profitReportingBasis, 'cumulative')
   assert.equal(data.monthlyTrends[9]?.grossProfitReal, null)
   assert.equal(data.monthlyTrends[8]?.netSales, null, 'Prior P&L fields remain independent')
+})
+
+test('Gross Profit stays monthly through a REAL SD to EVA transition without borrowing PBT', () => {
+  const ytd = [10, 10, 5, 25, 35, 45, 50, 60, 65, 70].map((value) => value * 1_000_000)
+  const grossCutoffs = ytd.map((value, index) => ({
+    month: index + 1, commodity: 'karet' as const,
+    sourceSheet: index < 7 ? 'REAL SD' : index === 7 ? 'FORMAT EVA' : index === 8 ? 'FORMAT EVA SEPT' : 'FORMAT EVA OKT',
+    status: 'partial' as const, grossProfitStatus: 'complete' as const,
+    records: [{ estateCode: '7K01', estateName: 'Pasewaran', grossProfit: value, profitBeforeTax: null, areaHa: 100 }],
+  }))
+  const detailCutoffs = [
+    { ...grossCutoffs[6]!, sourceSheet: 'KARET', records: [{ ...grossCutoffs[6]!.records[0]!, grossProfit: 49_000_000 }] },
+    { ...grossCutoffs[7]!, sourceSheet: 'KARET' },
+  ]
+  const data = buildFinanceSummaryData({
+    lm13Records: [], evaData: combineEvaData(), retrievedAt: '2026-11-19T00:00:00.000Z',
+    evaProfitCutoffs: [], evaGrossProfitCutoffs: grossCutoffs, evaDetailProfitCutoffs: detailCutoffs,
+  }, { period: 10, commodity: 'karet', basis: 'cumulative', comparison: 'rkap' })
+  assert.deepEqual(data.monthlyTrends.slice(0, 10).map((point) => point.grossProfitReal), ytd)
+  assert.equal(data.monthlyTrends[9]?.profitBeforeTaxReal, null)
+  const points = data.profitComposition.commodities[0]!.estates[0]!.monthlyTrend
+  assert.deepEqual(points.map((point) => point.real), [10, 0, -5, 20, 10, 10, 5, 10, 5, 5].map((value) => value * 1_000_000))
+  assert.equal(points[7]?.realStatus, 'partial')
+  assert.match(points[7]?.realNote ?? '', /Indikatif/)
+  assert.equal(points[8]?.realNote, null)
+  assert.equal(points.reduce((sum, point) => sum + point.real!, 0), data.profitComposition.commodities[0]!.real)
 })
 
 test('Finance Summary does not reuse an August snapshot for September KPIs', () => {
@@ -255,6 +406,7 @@ test('Finance Summary uses REKAP monthly Net Sales and operating plans', () => {
 
   assert.strictEqual(data.kpi.netSales.rkap, 200000)
   assert.strictEqual(data.kpi.operatingProfit.rkap, 20000)
+  assert.strictEqual(data.kpi.profitBeforeTax.rkap, 12000)
   assert.strictEqual(data.monthlyTrends[1]?.netSalesRkap, 200000)
   assert.strictEqual(data.monthlyTrends[1]?.operatingProfitRkap, 20000)
   assert.strictEqual(data.monthlyTrends[1]?.grossProfitRkap, 70000)
@@ -262,6 +414,45 @@ test('Finance Summary uses REKAP monthly Net Sales and operating plans', () => {
   assert.strictEqual(data.monthlyTrends[1]?.profitBeforeTaxRkap, 7000)
   assert.strictEqual(data.monthlyTrends[1]?.profitBeforeTaxRkapStatus, 'complete')
   assert.strictEqual(data.monthlyTrends[1]?.profitRkapSourceSheet, 'RKAP')
+})
+
+test('Finance Summary PBT KPI uses complete EVA RKAP scope and preserves losses and zero', () => {
+  const snapshot = (pbt: number | string) => [
+    ['Januari 2026'], ['Laba Rugi Komoditi Karet per Kebun'],
+    ['No', 'Kebun', 'Luas TM', 'Laba Rugi sd. Januari 2026', '', '', 'Laba Rugi per Ha'],
+    ['', '', '', 'L/R Kotor', 'L/R Operasional', 'L/R sebelum Pajak'],
+    ['1', 'PTPN I REGIONAL 5', 100, 900, 800, pbt],
+  ]
+  const names: Record<FinanceCommodity, string> = {
+    karet: 'Karet', teh: 'Teh', arabika: 'Kopi Arabika', robusta: 'Kopi Robusta',
+    edelweis: 'Kakao Edelweis', bulk: 'Kakao Bulk',
+  }
+  const plans: unknown[][] = FINANCE_COMMODITY_LIST.flatMap(({ id }) => [
+    ['', '', `Laba (Rugi) Komoditi ${names[id]}`],
+    ['', 'REKAP', '', '', '', 'Laba (Rugi) Sebelum Pajak', 100],
+  ])
+  const read = (pbt: number | string, grid = plans) => buildFinanceSummaryData(
+    { lm13Records: [], evaData: combineEvaData(snapshot(pbt), undefined, grid), retrievedAt: '2026-11-10T00:00:00.000Z' },
+    { period: 1, commodity: 'all', basis: 'cumulative', comparison: 'rkap' },
+  ).kpi.profitBeforeTax
+
+  assert.deepEqual([read(-1).real, read(-1).rkap, read(-1).variance], [-1_000_000, 600_000, -1_600_000])
+  assert.deepEqual([read(1).real, read(1).rkap, read(1).variance], [1_000_000, 600_000, 400_000])
+  assert.deepEqual([read(0).real, read(0).rkap, read(0).variance], [0, 600_000, -600_000])
+  assert.deepEqual([read('').real, read('').rkap, read('').variance], [null, 600_000, null])
+  const incomplete = read(1, plans.slice(0, -2))
+  assert.deepEqual([incomplete.real, incomplete.rkap, incomplete.variance], [1_000_000, null, null])
+
+  const cutoffReal = buildFinanceSummaryData({
+    lm13Records: [], evaData: combineEvaData(snapshot(0), undefined, plans),
+    evaProfitCutoffs: FINANCE_COMMODITY_LIST.map(({ id }) => ({
+      month: 1, commodity: id, sourceSheet: 'REAL SD', status: 'complete' as const,
+      records: [{ estateCode: id, estateName: id, grossProfit: 0, profitBeforeTax: 100_000, areaHa: null }],
+    })),
+    retrievedAt: '2026-11-10T00:00:00.000Z',
+  }, { period: 1, commodity: 'all', basis: 'cumulative', comparison: 'rkap' }).kpi.profitBeforeTax
+  assert.deepEqual([cutoffReal.real, cutoffReal.rkap, cutoffReal.variance], [600_000, 600_000, 0],
+    'validated PBT cutoffs take precedence over a stale zero in the detail or snapshot view')
 })
 
 test('Finance API 1: parseFinanceQuery accepts valid queries and applies sensible defaults', () => {
@@ -458,6 +649,130 @@ test('Finance estate filter narrows LM13 and EVA before aggregation across both 
   assert.equal(buildFinanceSummaryData(ingested, { ...params, estate: '7K01', commodity: 'arabika' }).kpi.cashCostTotal.real, null)
   assert.throws(() => buildFinanceSummaryData(ingested, { ...params, estate: '7K99' }),
     (err: any) => err instanceof ProductionApiError && err.code === 'INVALID_QUERY')
+})
+
+test('Arabica LM13 separates the standalone allocation from Kertowono and excludes it from dashboard totals', () => {
+  const grid: unknown[][] = Array.from({ length: 405 }, () => Array(26).fill(''))
+  grid[0][0] = 'BULAN'
+  grid[0][14] = 'SD BULAN'
+  for (const [col, label] of [
+    [2, 'PANCUR ANGKREK'], [5, 'DEPRE PBK KLJ & BLW'], [6, 'KERTOWONO'], [9, 'REGIONAL 5'],
+    [16, 'PANCUR ANGKREK'], [19, 'DEPRE PBK KLJ & BLW/7K16&7K15'],
+    [20, 'KERTOWONO/7K27'], [23, 'REGIONAL 5'],
+  ] as const) grid[1][col] = label
+  for (const col of [2, 6, 9, 16, 20, 23]) {
+    grid[2][col] = 'REAL'
+    grid[2][col + 1] = 'RKAP'
+    grid[2][col + 2] = '% thd RKAP'
+  }
+  grid[2][5] = 'REAL'
+  grid[2][19] = 'REAL'
+
+  const monthlyKertowono = [0, 0, 0, -4_169.999, 86_092.256, 55_317.133,
+    31_110.416, 38_791.699, -946.934, -946.934]
+  const monthlyRkap = [0, 0, 4_300, 2_658, 28_990, 107_839, 158_962, 43_070, 6_227, 0]
+  for (let month = 1; month <= 10; month++) {
+    const start = (month - 1) * 40 + 3
+    grid[start + 12][6] = monthlyKertowono[month - 1]
+    grid[start + 12][7] = monthlyRkap[month - 1]
+    grid[start + 21][6] = 0
+    grid[start + 21][7] = 0
+    grid[start + 2][6] = month === 10 ? '' : 0
+    grid[start + 2][7] = month === 10 ? '' : 0
+  }
+  const october = 9 * 40 + 3
+  grid[october + 12][16] = 9_012_264.656
+  grid[october + 21][16] = 1_280_662.407
+  grid[october + 12][17] = 23_170_980
+  grid[october + 21][17] = 1_767_561.5
+  grid[october + 12][19] = 0
+  grid[october + 21][19] = -16_707.404
+  grid[october + 12][20] = 205_247.637
+  grid[october + 21][20] = 0
+  grid[october + 2][20] = 1_266
+  grid[october + 12][21] = 347_059
+  grid[october + 21][21] = 4_987
+  grid[october + 2][21] = 5_000
+  grid[october + 12][23] = 9_217_512.293
+  grid[october + 21][23] = 1_263_955.003
+
+  const parsed = parseLm13Sheet('LM 13 ARB', grid)
+  assert.deepEqual(parsed.estates.map((item) => item.estateCode),
+    ['7K16', 'ALLOC_KLJ_BLW', '7K27', 'REG5'])
+  const allocation = parsed.records.find((item) => item.month === 10 && item.isSpecialAllocation)
+  assert.equal(allocation?.cumulative.real.cashCost, -16_707_404)
+  assert.equal(allocation?.cumulative.rkap.cashCost, null, 'standalone allocation has no RKAP column')
+  const kertowono = parsed.records.find((item) => item.month === 10 && item.estateCode === '7K27')
+  assert.equal(kertowono?.monthly.real.cashCost, -946_934)
+  assert.equal(kertowono?.monthly.rkap.cashCost, 0)
+  assert.equal(kertowono?.cumulative.real.cashCost, 205_247_637)
+  assert.equal(kertowono?.cumulative.rkap.cashCost, 352_046_000)
+
+  const ingested = {
+    lm13Records: parsed.records,
+    evaData: combineEvaData(createSyntheticFinanceGrids().formatOkGrid),
+    retrievedAt: '2026-11-20T00:00:00.000Z',
+  }
+  const params = { period: 10, commodity: 'arabika' as const, basis: 'cumulative' as const, comparison: 'rkap' as const }
+  const cost = buildFinanceCashCostData(ingested, params)
+  const summary = buildFinanceSummaryData(ingested, params)
+  assert.deepEqual(cost.estates.map((item) => item.estateCode), ['7K16', '7K27'])
+  assert.equal(cost.kpi.totalCashCost.real, 10_498_174_700)
+  assert.equal(cost.kpi.totalCashCost.rkap, 25_290_587_500)
+  assert.equal(cost.commodities.find((item) => item.commodity === 'arabika')?.cashCostTotal.real, cost.kpi.totalCashCost.real)
+  assert.equal(summary.kpi.cashCostTotal.real, cost.kpi.totalCashCost.real)
+  assert.equal(summary.monthlyTrends[9]?.cashCostTotal, -946_934)
+  assert.equal(cost.regionalConsolidation?.cashCostTotal.real, 10_481_467_296)
+  assert.equal(cost.kpi.totalCashCost.real! - cost.regionalConsolidation!.cashCostTotal.real!, 16_707_404)
+  assert.equal(cost.estates.find((item) => item.estateCode === '7K27')?.monthlyTrend[9]?.real, -946_934)
+  assert.throws(() => buildFinanceCashCostData(ingested, { ...params, estate: 'ALLOC_KLJ_BLW' }),
+    (error: any) => error instanceof ProductionApiError && error.code === 'INVALID_QUERY')
+})
+
+test('Monthly Profit charts use only a selected estate\'s commodities and verified estate RKAP', () => {
+  const grids = createSyntheticFinanceGrids()
+  const karet = parseLm13Sheet('LM 13 KRT', grids.lm13Grid).records
+  const robusta = karet.map((record) => ({ ...record, commodity: 'robusta' as const }))
+  const rkapGrid: unknown[][] = [
+    ['', '', 'Laba (Rugi) Komoditi Karet'], ['', '', 'Korporat'],
+    ['', 'REKAP', 'Laba Kotor', '', 'Laba Kotor', '', 100, 200],
+    ['', 'REKAP', 'Laba (Rugi) Sebelum Pajak', '', 'Laba (Rugi) Sebelum Pajak', '', 50, 75],
+    ['', '', 'Laba (Rugi) Komoditi Karet'], ['', '', 'Pasewaran'],
+    ['', 'PSW', 'Laba Kotor', '', 'Laba Kotor', '', 100, 200],
+    ['', 'PSW', 'Laba (Rugi) Sebelum Pajak', '', 'Laba (Rugi) Sebelum Pajak', '', 50, 75],
+    ['', '', 'Laba (Rugi) Komoditi KOPI ROBUSTA'], ['', '', 'Korporat'],
+    ['', 'REKAP', 'Laba Kotor', '', 'Laba Kotor', '', -10, 20],
+    ['', 'REKAP', 'Laba (Rugi) Sebelum Pajak', '', 'Laba (Rugi) Sebelum Pajak', '', -20, 0],
+    ['', '', 'Laba (Rugi) Komoditi KOPI ROBUSTA'], ['', '', 'Pasewaran'],
+    ['', 'PSW', 'Laba Kotor', '', 'Laba Kotor', '', -10, 20],
+    ['', 'PSW', 'Laba (Rugi) Sebelum Pajak', '', 'Laba (Rugi) Sebelum Pajak', '', -20, 0],
+  ]
+  const cutoffs = [
+    { month: 1, commodity: 'karet' as const, grossProfit: 1_000_000, profitBeforeTax: 500_000, status: 'complete' as const },
+    { month: 1, commodity: 'robusta' as const, grossProfit: 200_000, profitBeforeTax: -100_000, status: 'complete' as const },
+    { month: 2, commodity: 'karet' as const, grossProfit: 3_000_000, profitBeforeTax: -200_000, status: 'complete' as const },
+    { month: 2, commodity: 'robusta' as const, grossProfit: 700_000, profitBeforeTax: 0, status: 'partial' as const },
+  ].map((item) => ({
+    month: item.month, commodity: item.commodity, status: item.status, sourceSheet: 'REAL SD',
+    records: [{ estateCode: '7K01', estateName: 'Pasewaran', grossProfit: item.grossProfit,
+      profitBeforeTax: item.profitBeforeTax, areaHa: null }],
+  }))
+  const ingested = {
+    lm13Records: [...karet, ...robusta], evaData: combineEvaData(undefined, undefined, rkapGrid),
+    evaProfitCutoffs: cutoffs, evaGrossProfitCutoffs: cutoffs, retrievedAt: '2026-11-20T00:00:00.000Z',
+  }
+  const params = { period: 2, commodity: 'all' as const, basis: 'cumulative' as const, comparison: 'rkap' as const }
+  assert.equal(buildFinanceSummaryData(ingested, params).monthlyTrends[1]?.grossProfitReal, null,
+    'Regional view still requires all commodities')
+  const selected = buildFinanceSummaryData(ingested, { ...params, estate: '7K01' }).monthlyTrends[1]!
+  assert.equal(selected.grossProfitReal, 3_700_000)
+  assert.equal(selected.profitBeforeTaxReal, -200_000)
+  assert.equal(selected.profitStatus, 'partial')
+  assert.equal(selected.grossProfitRkap, 310_000)
+  assert.equal(selected.profitBeforeTaxRkap, 105_000)
+  assert.equal(selected.grossProfitRkapStatus, 'complete')
+  assert.equal(selected.profitBeforeTaxRkapStatus, 'complete')
+  assert.equal(selected.profitRkapSourceSheet, 'RKAP')
 })
 
 test('Finance estate strip keeps each estate-commodity pair separate and rejects invalid RKAP', () => {
@@ -672,6 +987,57 @@ test('Finance API 4: getFinanceSummaryDashboard returns canonical envelope and a
   assert.strictEqual(payload.monthlyTrends[0]?.hppTotal, 1000000, 'Monthly chart must not use cumulative HPP values')
 })
 
+test('Finance range query rejects windows beyond cut-off and preserves legacy basis requests', () => {
+  assert.deepEqual(parseFinanceQuery({ period: '10', rangeStart: '4', rangeEnd: '6' }),
+    { period: 10, rangeStart: 4, rangeEnd: 6, commodity: 'all', estate: 'all', basis: 'cumulative', comparison: 'rkap', source: undefined })
+  assert.equal(parseFinanceQuery({ period: '10', basis: 'monthly' }).rangeStart, undefined)
+  for (const input of [{ period: '6', rangeStart: '4', rangeEnd: '7' },
+    { period: '10', rangeStart: '7', rangeEnd: '3' }, { period: '10', rangeStart: '1.5' }]) {
+    assert.throws(() => parseFinanceQuery(input), (error: unknown) => error instanceof ProductionApiError && error.code === 'INVALID_QUERY')
+  }
+})
+
+test('Finance range cash cost uses native monthly flows and keeps a missing month unavailable', async () => {
+  clearFinanceCache()
+  const grids = createSyntheticFinanceGrids()
+  const config: FinanceGoogleSourceConfig = {
+    evaSpreadsheetId: 'valid_eva_id_1234567890', lm13SpreadsheetId: 'valid_lm13_id_1234567890',
+    evaSheets: [], lm13Sheets: [{ workbook: 'lm13', sheetName: 'LM 13 KRT', range: 'A1:CX485', qualifiedRange: "'LM 13 KRT'!A1:CX485" }], allSources: [],
+  }
+  const options = { config, accessTokenProvider: async () => 'test_token', mockReader: {
+    readSheetValues: async (_id: string, range: string) => ({ range, majorDimension: 'ROWS' as const, values: grids.lm13Grid }),
+  } }
+  const single = await getFinanceCashCostDashboard(options,
+    { period: 10, rangeStart: 9, rangeEnd: 9, commodity: 'karet', basis: 'cumulative', comparison: 'rkap' }, 'req_range_single')
+  assert.equal(single.data.payload.kpi.totalCashCost.real, 100_000_000)
+  assert.equal(single.data.payload.kpi.cashCostPerKg.real, 5_000)
+  assert.deepEqual(single.data.payload.compositionSeries.map((point) => point.month), [9])
+  assert.deepEqual(single.data.payload.monthlySeries.map((point) => point.month), [9])
+  assert.deepEqual(single.meta.reportingPeriod.analysisRange, { startMonth: 9, endMonth: 9, cutoffMonth: 10 })
+
+  const summary = await getFinanceSummaryDashboard(options,
+    { period: 10, rangeStart: 9, rangeEnd: 9, commodity: 'karet', basis: 'cumulative', comparison: 'rkap' }, 'req_range_summary')
+  assert.equal(summary.data.payload.kpi.cashCostTotal.real, 100_000_000)
+  assert.deepEqual(summary.data.payload.monthlyTrends.map((point) => point.month), [9])
+  assert.equal(summary.data.payload.kpi.netSales.real, null)
+
+  const missing = await getFinanceCashCostDashboard(options,
+    { period: 10, rangeStart: 8, rangeEnd: 9, commodity: 'karet', basis: 'cumulative', comparison: 'rkap' }, 'req_range_missing')
+  assert.equal(missing.data.payload.kpi.totalCashCost.real, null)
+
+  // A source YTD correction must not silently replace the native monthly RKAP flow.
+  const augustStart = (8 - 1) * 40 + 3
+  grids.lm13Grid[augustStart + 12]![11] = 1_000
+  grids.lm13Grid[augustStart + 21]![11] = 2_000
+  const adjusted = await getFinanceCashCostDashboard(options,
+    { period: 10, rangeStart: 9, rangeEnd: 9, commodity: 'karet', basis: 'cumulative', comparison: 'rkap' }, 'req_range_adjusted')
+  assert.equal(adjusted.data.payload.kpi.totalCashCost.rkap, 107_000_000)
+  assert.ok(adjusted.data.payload.sourceWarnings?.some((warning) => warning.includes('Cash Cost RKAP') && warning.includes('Rp3.000.000')))
+  const adjustedSummary = await getFinanceSummaryDashboard(options,
+    { period: 10, rangeStart: 9, rangeEnd: 9, commodity: 'karet', basis: 'cumulative', comparison: 'rkap' }, 'req_range_adjusted_summary')
+  assert.ok(adjustedSummary.data.payload.sourceWarnings.some((warning) => warning.includes('Cash Cost RKAP')))
+})
+
 test('Finance API 5: getFinanceCashCostDashboard returns hierarchical breakdown, estate breakdown, and isolates Regional 5', async () => {
   clearFinanceCache()
   const grids = createSyntheticFinanceGrids()
@@ -723,11 +1089,21 @@ test('Finance API 5: getFinanceCashCostDashboard returns hierarchical breakdown,
   assert.strictEqual(payload.costHierarchy.depreciationCost.subtotal.real, 10000000)
   assert.strictEqual(payload.costHierarchy.cashCost.real, 100000000)
   assert.strictEqual(payload.costHierarchy.totalProductionCost.real, 110000000)
+  assert.strictEqual(payload.compositionSeries.length, 9, 'composition stops at selected reporting cutoff')
+  assert.strictEqual(payload.compositionSeries[8]?.hierarchy.cashCost.real, 100000000, 'composition uses the month, not cumulative snapshot')
+  assert.strictEqual(payload.compositionSeries[8]?.hierarchy.plantCost.items.length, 6)
+  assert.strictEqual(payload.compositionSeries[8]?.hierarchy.processingCost.items.length, 6)
+  assert.strictEqual(payload.compositionSeries[7]?.hierarchy.cashCost.real, null, 'missing month remains null')
 
   // Estates breakdown (Pasewaran is the only non-regional estate in synthetic grid)
   assert.strictEqual(payload.estates.length, 1)
   assert.strictEqual(payload.estates[0].estateCode, '7K01')
   assert.strictEqual(payload.estates[0].isRegionalConsolidated, false)
+  assert.strictEqual(payload.estates[0].costHierarchy.plantCost.subtotal.real, payload.estates[0].plantCost.real)
+  assert.strictEqual(payload.estates[0].costHierarchy.processingCost.subtotal.real, payload.estates[0].processingCost.real)
+  assert.strictEqual(payload.estates[0].costHierarchy.plantCost.items.length, 6)
+  assert.strictEqual(payload.estates[0].costHierarchy.processingCost.items.length, 6)
+  assert.strictEqual(payload.estates[0].costHierarchy.cashCost.real, payload.estates[0].cashCostTotal.real)
   assert.strictEqual(payload.estates[0].monthlyTrend.length, 9)
   assert.deepEqual(payload.estates[0].monthlyTrend[8] && [
     payload.estates[0].monthlyTrend[8].real, payload.estates[0].monthlyTrend[8].rkap,

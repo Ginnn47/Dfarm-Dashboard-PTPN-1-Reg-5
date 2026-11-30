@@ -11,7 +11,105 @@ import {
   parseEvaProfitRealSdCutoffs,
   parseEvaProfitSnapshotCutoffs,
   auditEvaOperatingRkap,
+  resolveEvaEstateInfo,
 } from '../server/utils/financeEvaMapper.ts'
+
+test('EVA detail aliases join one REAL SD estate without fabricating absent blocks', () => {
+  assert.equal(resolveEvaEstateInfo('KDL').code, '7K09')
+  assert.equal(resolveEvaEstateInfo('KEND').code, '7K09')
+  assert.equal(resolveEvaEstateInfo('KENDENGLEMBU').code, '7K09')
+  assert.equal(resolveEvaEstateInfo('Pancur Angkrek').code, '7K14')
+  assert.equal(resolveEvaEstateInfo('Wonosari').code, '7K28')
+  const detailGrid: unknown[][] = Array.from({ length: 20 }, () => [])
+  detailGrid[2] = ['', '', '', 'Kendeng Lembu', '', '', '', 'Kendeng Lembu']
+  detailGrid[3] = ['', '', '', 'KEND', '', '', '', 'KDL']
+  detailGrid[4] = ['', '', '', 'REAL', '', '', '', 'REAL']
+  detailGrid[9] = ['', '', 'LABA KOTOR', 5, '', '', '', 5]
+  detailGrid[16] = ['', '', 'LABA SEBELUM PPh', 1, '', '', '', 1]
+  const detail = parseEvaProfitDetailCutoffs(detailGrid, 'KARET')[0]!
+  assert.equal(detail.records.length, 1)
+  assert.equal(detail.records[0]?.estateCode, '7K09')
+  assert.equal(detail.status, 'partial', 'duplicate aliases must not be summed')
+  detailGrid[3]![7] = '7K16'
+  const conflicting = parseEvaProfitDetailCutoffs(detailGrid, 'KARET')[0]!
+  assert.equal(conflicting.records.length, 1, 'a numeric code conflicting with a verified name is unresolved')
+  detailGrid[3]![7] = 'KDL'
+
+  const realGrid: unknown[][] = Array.from({ length: 196 }, () => [])
+  const start = 158 // The HPP account lands at source row 175.
+  realGrid[start] = ['', 'Kebun Kendeng Lembu', '7K09']
+  realGrid[start + 1] = Array(12).fill(''); realGrid[start + 1]![11] = 7
+  realGrid[start + 2] = Array(12).fill(''); realGrid[start + 2]![11] = 'Karet'
+  realGrid[start + 7] = ['', '', '', 'Penjualan Bersih', '', '', '', '', '', '', '', 20_000_000]
+  realGrid[start + 16] = ['', '', '', 'Beban Pokok Penjualan', '', '', '', '', '', '', '', 15_430_231.608]
+  realGrid[start + 36] = ['', '', '', 'Laba Sebelum Pajak', '', '', '', '', '', '', '', 100]
+  const july = { ...detail, month: 7 }
+  const cutoff = parseEvaProfitRealSdCutoffs(realGrid, [july]).find((row) => row.month === 7 && row.commodity === 'karet')!
+  assert.equal(cutoff.records.length, 1)
+  assert.equal(cutoff.records[0]?.hpp, 15_430_231_608)
+  assert.equal(cutoff.records[0]?.hppSourceSigned, 15_430_231_608)
+  assert.equal(cutoff.records[0]?.sourceCells?.hpp?.cell, 'L175')
+  assert.equal(cutoff.records[0]?.sourceCells?.hpp?.state, 'VALID_NONZERO')
+  assert.equal(cutoff.records.some((row) => row.estateCode === '7K31'), false)
+})
+
+test('EVA detail waterfall reads twelve labeled accounts and preserves zero, negative, and absent rows', () => {
+  const labels = ['Penjualan Bersih', 'Beban Pokok Penjualan', 'LABA KOTOR', 'Beban Pemasaran dan Penjualan',
+    'Beban Umum dan Administrasi', 'Beban Operasi Lainnya', 'LABA OPERASI', 'Pendapatan di Luar Usaha',
+    'Beban Keuangan', 'LABA SEBELUM PPh', 'Penyusutan dan Amortisasi', 'EBITDA']
+  const grid: unknown[][] = Array.from({ length: 20 }, () => [])
+  grid[2]![3] = 'Pasewaran'
+  for (const [index, label] of labels.entries()) {
+    grid[index + 7]![2] = label
+    grid[index + 7]![3] = index === 1 ? -40 : index === 5 ? 0 : index + 1
+    grid[index + 7]![4] = index + 1
+  }
+  grid[11]![2] = 'Label salah'
+  const parsed = parseEvaDetailSheet(grid, 'KARET')!
+  const accounts = parsed.records[0]?.waterfallAccounts?.[1]
+  assert.equal(Object.keys(accounts ?? {}).length, 12)
+  assert.equal(accounts?.cogs?.real, -40_000)
+  assert.equal(accounts?.['other-operating-expense']?.real, 0)
+  assert.equal(accounts?.['admin-expense']?.real, null, 'a wrong label cannot be read by row position alone')
+})
+
+test('EVA detail matrix accounts use labeled rows in column C and never guess an unlabeled offset', () => {
+  const grid: unknown[][] = Array.from({ length: 140 }, () => [])
+  grid[2]![3] = 'Pasewaran'
+  for (let month = 1; month <= 7; month++) {
+    const start = (month - 1) * 20
+    grid[start + 7]![2] = 'Penjualan Bersih'
+    grid[start + 7]![3] = month * 100
+    grid[start + 7]![4] = 120 // Monthly RKAP, accumulated once by the mapper.
+    grid[start + 9]![2] = 'LABA KOTOR'
+    grid[start + 9]![3] = month === 3 ? 0 : month * 40
+    grid[start + 9]![4] = month * 45
+    grid[start + 13]![2] = 'LABA OPERASI'
+    grid[start + 13]![3] = month === 5 ? -20 : month * 10
+    grid[start + 13]![4] = month * 12
+    grid[start + 16]![2] = 'LABA SEBELUM PPh'
+    grid[start + 16]![3] = month * 5
+    grid[start + 16]![4] = month * 6
+  }
+  // A shifted label must be found; the former positional fallback would read 999.
+  grid[6]![2] = 'Penjualan Bersih'
+  grid[6]![3] = 100
+  grid[6]![4] = 120
+  grid[7]![2] = 'Akun lain'
+  grid[7]![3] = 999
+  grid[7]![4] = 999
+  // A missing label must not turn an unrelated amount into gross profit.
+  grid[129]![2] = 'Akun lain'
+  grid[129]![3] = 999
+  grid[129]![4] = 999
+  const record = parseEvaDetailSheet(grid, 'KARET')!.records[0]!
+  assert.equal(record.cumulative[1]!.netSales.real, 100_000)
+  assert.equal(record.cumulative[3]!.grossProfit.real, 0)
+  assert.equal(record.cumulative[5]!.operatingProfit.real, -20_000)
+  assert.equal(record.cumulative[7]!.netSales.rkap, 840_000)
+  assert.equal(record.cumulative[7]!.grossProfit.real, null)
+  assert.equal(record.waterfallAccounts?.[7]?.['gross-profit']?.real, null)
+})
 
 test('EVA operating RKAP audit requires labeled estate values and independent YTD reconciliation', () => {
   const grid: unknown[][] = Array.from({ length: 200 }, () => Array(19).fill(''))
@@ -50,6 +148,94 @@ test('EVA operating RKAP audit requires labeled estate values and independent YT
   assert.equal(auditEvaOperatingRkap(grid, detail, { ...plan, 9: null }, 10).reason, 'missing-plan')
 })
 
+test('RKAP estate Gross Profit uses labeled monthly rows and checks commodity REKAP', () => {
+  const grid: unknown[][] = Array.from({ length: 85 }, () => [])
+  grid[0] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[1] = ['', '', 'Korporat']
+  grid[3] = ['', 'REKAP', 'Laba Kotor', '', 'Laba Kotor', '']
+  grid[29] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[30] = ['', '', 'Glantangan']
+  grid[43] = ['', 'GLT', 'Laba Kotor', '', 'Laba Kotor', '']
+  grid[58] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[59] = ['', '', 'Pasewaran']
+  grid[72] = ['', 'PSW', 'Laba Kotor', '', 'Laba Kotor', '']
+  for (let month = 1; month <= 10; month++) {
+    const glantangan = month === 2 ? -10 : month * 100
+    const pasewaran = month === 2 ? 0 : 50
+    grid[43]![5 + month] = glantangan
+    grid[72]![5 + month] = pasewaran
+    grid[3]![5 + month] = glantangan + pasewaran
+  }
+  const parsed = parseEvaRkapSheet(grid)
+  const plans = parsed.monthlyGrossProfitByEstateCommodity?.get('karet')
+  assert.equal(plans?.get('GLANTANGAN')?.[1], 100_000)
+  assert.equal(plans?.get('GLANTANGAN')?.[2], -10_000)
+  assert.equal(plans?.get('PASEWARAN')?.[2], 0)
+  assert.equal(plans?.get('GLANTANGAN')?.[10], 1_000_000)
+  grid[3]![15] = 1_051
+  assert.equal(parseEvaRkapSheet(grid).monthlyGrossProfitByEstateCommodity?.get('karet')?.get('GLANTANGAN')?.[10], 1_000_000,
+    'A one-unit Rp 000 source rounding difference is accepted')
+  grid[3]![15] = 999_999
+  const mismatched = parseEvaRkapSheet(grid)
+  assert.equal(mismatched.monthlyGrossProfitByEstateCommodity?.get('karet')?.get('GLANTANGAN')?.[10], null,
+    'A commodity reconciliation failure invalidates the estate plan for that month')
+  assert.equal(mismatched.matrixEstatePlans?.grossProfit?.get('karet')?.get('GLANTANGAN')?.[10], 1_000_000,
+    'the observed source amount remains available for the matrix')
+  assert.equal(mismatched.matrixRekapMatches?.grossProfit?.get('karet')?.[10], false)
+  grid[3]![15] = 1_050
+  grid[43]![15] = '#REF!'
+  assert.equal(parseEvaRkapSheet(grid).monthlyGrossProfitByEstateCommodity?.get('karet')?.get('GLANTANGAN')?.[10], null,
+    'A formula error must not become a zero plan')
+})
+
+test('RKAP estate Profit Before Tax preserves negative and zero plans and rejects mismatched months', () => {
+  const grid: unknown[][] = Array.from({ length: 60 }, () => [])
+  grid[0] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[1] = ['', '', 'Korporat']
+  grid[3] = ['', 'REKAP', 'Laba (Rugi) Sebelum Pajak', '', 'Laba (Rugi) Sebelum Pajak', '', -10, 0]
+  grid[29] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[30] = ['', '', 'Glantangan']
+  grid[54] = ['', 'GLT', 'Laba (Rugi) Sebelum Pajak', '', 'Laba (Rugi) Sebelum Pajak', '', -10, 0]
+  const plans = parseEvaRkapSheet(grid).monthlyProfitBeforeTaxByEstateCommodity?.get('karet')?.get('GLANTANGAN')
+  assert.equal(plans?.[1], -10_000)
+  assert.equal(plans?.[2], 0)
+  grid[3]![7] = 500
+  assert.equal(parseEvaRkapSheet(grid).monthlyProfitBeforeTaxByEstateCommodity?.get('karet')?.get('GLANTANGAN')?.[2], null)
+  grid[3]![7] = 0
+  grid[54]![7] = '#REF!'
+  assert.equal(parseEvaRkapSheet(grid).monthlyProfitBeforeTaxByEstateCommodity?.get('karet')?.get('GLANTANGAN')?.[2], null)
+})
+
+test('RKAP estate Operating Profit uses labeled monthly source rows, including zero and loss', () => {
+  const grid: unknown[][] = Array.from({ length: 60 }, () => [])
+  grid[0] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[1] = ['', '', 'Korporat']
+  grid[3] = ['', 'REKAP', '', '', '', 'Laba (Rugi) Usaha', 10, -5, 0]
+  grid[29] = ['', '', 'Laba (Rugi) Komoditi Karet']
+  grid[30] = ['', '', 'Kalisanen']
+  grid[43] = ['', 'KLS', '', '', '', 'Laba (Rugi) Usaha', 10, -5, 0]
+  const plans = parseEvaRkapSheet(grid).monthlyOperatingProfitByEstateCommodity?.get('karet')?.get('KALISANEN')
+  assert.deepEqual([plans?.[1], plans?.[2], plans?.[3]], [10_000, -5_000, 0])
+  grid[43]![7] = '#REF!'
+  assert.equal(parseEvaRkapSheet(grid).monthlyOperatingProfitByEstateCommodity?.get('karet')?.get('KALISANEN')?.[2], null)
+})
+
+test('RKAP Teh combined Wonosari heading maps only to Wonosari', () => {
+  const grid: unknown[][] = Array.from({ length: 46 }, () => [])
+  grid[0] = ['', '', 'Laba (Rugi) Komoditi Teh']
+  grid[1] = ['', '', 'Korporat']
+  grid[3] = ['', 'REKAP', 'Laba Kotor', '', 'Laba Kotor', '', 300]
+  grid[29] = ['', '', 'Laba (Rugi) Komoditi Teh']
+  grid[30] = ['', '', 'Wonosari (GGB + BNT)']
+  grid[43] = ['', 'WRI', 'Laba Kotor', '', 'Laba Kotor', '', 300]
+  const plans = parseEvaRkapSheet(grid).monthlyGrossProfitByEstateCommodity?.get('teh')
+  assert.equal(plans?.get('WONOSARI')?.[1], 300_000)
+  assert.equal(plans?.get('GUNUNGGAMBIR'), undefined)
+  assert.deepEqual(parseEvaRkapSheet(grid).matrixReportingGroups?.get('teh')?.get('WONOSARI'), {
+    label: 'Wonosari (GGB + BNT)', estateCodes: ['7K28', '7K26', '7K32'],
+  })
+})
+
 test('REAL SD profit uses labeled cumulative rows, keeps zero and negative allocations, and converts Rp 000', () => {
   const grid: unknown[][] = Array.from({ length: 80 }, () => [])
   for (const start of [0, 40]) {
@@ -66,9 +252,17 @@ test('REAL SD profit uses labeled cumulative rows, keeps zero and negative alloc
       grid[start + 3]![col] = name
     }
   }
-  grid[8]![9] = 1_000; grid[17]![9] = 600; grid[37]![9] = -50
+  grid[8]![9] = 1_000; grid[17]![9] = -600; grid[37]![9] = -50
+  grid[26] = ['', '', '', 'LABA OPERASI', '', '', '', '', '', 25]
   grid[8]![39] = 0; grid[17]![39] = 0; grid[37]![39] = 0
   grid[48]![39] = 0; grid[57]![39] = 9_498_500; grid[77]![39] = -9_498_500
+  for (const col of [40, 41]) {
+    for (const start of [0, 40]) {
+      grid[start + 2]![col] = col === 40 ? 6 : 7
+      grid[start + 3]![col] = 'Kopi Robusta'
+    }
+    grid[48]![col] = 0; grid[57]![col] = 0; grid[77]![col] = 0
+  }
   const approved = [
     { month: 5, commodity: 'karet' as const, sourceSheet: 'KARET', status: 'complete' as const,
       records: [{ estateCode: '7K01', estateName: 'Pasewaran', grossProfit: 0, profitBeforeTax: 0, areaHa: null }] },
@@ -80,11 +274,60 @@ test('REAL SD profit uses labeled cumulative rows, keeps zero and negative alloc
   const robusta = result.find((item) => item.month === 5 && item.commodity === 'robusta')!
   assert.equal(karet.status, 'complete')
   assert.equal(karet.records[0]?.grossProfit, 400_000)
+  assert.equal(karet.records[0]?.netSales, 1_000_000)
+  assert.equal(karet.records[0]?.hpp, 600_000)
+  assert.equal(karet.records[0]?.hppSourceSigned, -600_000)
+  assert.equal(karet.records[0]?.operatingProfit, 25_000)
   assert.equal(karet.records[0]?.profitBeforeTax, -50_000)
   assert.equal(robusta.records[0]?.grossProfit, 0)
+  assert.equal(robusta.records[0]?.sourceCells?.hpp?.state, 'VALID_ZERO')
   assert.equal(robusta.records[1]?.grossProfit, -9_498_500_000)
   assert.equal(robusta.records[1]?.profitBeforeTax, -9_498_500_000)
   assert.match(robusta.warnings?.[0] ?? '', /Sungai Lembu/)
+  const laterZero = result.find((item) => item.month === 7 && item.commodity === 'robusta')
+    ?.records.find((item) => item.estateCode === '7K03')
+  assert.equal(laterZero?.netSales, 0, 'an estate observed earlier retains an explicit later zero')
+  assert.equal(laterZero?.grossProfit, 0)
+})
+
+test('REAL SD keeps Gross Profit when the matching detail and PBT are incomplete', () => {
+  const grid: unknown[][] = Array.from({ length: 40 }, () => [])
+  grid[0] = ['', 'Kebun Pasewaran', '7K01']
+  grid[1] = Array(7).fill(''); grid[1]![6] = 2
+  grid[2] = Array(7).fill(''); grid[2]![6] = 'Karet'
+  grid[7] = ['', '', '', 'Penjualan Bersih', '', '', 100]
+  grid[16] = ['', '', '', 'Beban Pokok Penjualan', '', '', 40]
+  grid[36] = ['', '', '', 'Laba Sebelum Pajak', '', '', '#REF!']
+  const record = { estateCode: '7K01', estateName: 'Pasewaran', grossProfit: 60_000, profitBeforeTax: null, areaHa: null }
+  const detail = [
+    { month: 1, commodity: 'karet' as const, sourceSheet: 'KARET', status: 'complete' as const, records: [record] },
+    { month: 2, commodity: 'karet' as const, sourceSheet: 'KARET', status: 'partial' as const, records: [record] },
+    { month: 3, commodity: 'karet' as const, sourceSheet: 'KARET', status: 'complete' as const,
+      records: [{ ...record, grossProfit: 99_000 }] },
+  ]
+  const cutoff = parseEvaProfitRealSdCutoffs(grid, detail).find((item) => item.month === 2 && item.commodity === 'karet')!
+  assert.equal(cutoff.grossProfitStatus, 'complete')
+  assert.equal(cutoff.records[0]?.grossProfit, 60_000)
+  assert.equal(cutoff.records[0]?.sourceCells?.hpp?.reconciliation, 'VERIFIED',
+    'compare REAL SD against the detail row for the same month, not a later cutoff')
+  assert.equal(cutoff.status, 'partial')
+  assert.equal(cutoff.records[0]?.sourceCells?.profitBeforeTax?.state, 'SOURCE_ERROR')
+  grid[16]![6] = ''
+  const missing = parseEvaProfitRealSdCutoffs(grid, detail).find((item) => item.month === 2 && item.commodity === 'karet')!
+  assert.equal(missing.records[0]?.sourceCells?.hpp?.state, 'MISSING_CELL')
+})
+
+test('Snapshot Gross Profit remains valid when PBT has a formula error', () => {
+  const grid: unknown[][] = [
+    ['September'], ['Laba Rugi Komoditi Karet per Kebun'],
+    ['No', 'Kebun', 'Luas TM (ha)', 'Laba Rugi sd. September 2026 (Rp. juta)'],
+    ['', '', '', 'L/R Kotor', 'L/R Usaha', 'L/R sebelum Pajak'],
+    [], [1, 'Pasewaran', 100, -12, 9, '#REF!'],
+  ]
+  const cutoff = parseEvaProfitSnapshotCutoffs(grid, 'FORMAT EVA SEPT').find((item) => item.commodity === 'karet')!
+  assert.equal(cutoff.grossProfitStatus, 'complete')
+  assert.equal(cutoff.records[0]?.grossProfit, -12_000_000)
+  assert.equal(cutoff.status, 'partial')
 })
 
 test('Profit detail accepts copied headings but stops at the first REAL formula error', () => {
@@ -106,9 +349,11 @@ test('Profit detail accepts copied headings but stops at the first REAL formula 
   assert.equal(cutoffs[0]?.records[0]?.profitBeforeTax, -5_000)
   assert.equal(cutoffs[1]?.status, 'complete')
   assert.equal(cutoffs[2]?.status, 'unavailable')
-  assert.equal(cutoffs[2]?.records.length, 0)
+  assert.equal(cutoffs[2]?.grossProfitStatus, 'complete', 'unrelated formula errors must not discard Gross Profit')
+  assert.equal(cutoffs[2]?.records[0]?.grossProfit, 0)
   assert.match(cutoffs[2]?.warnings?.[0] ?? '', /Rumus REAL/)
   assert.equal(cutoffs[3]?.status, 'unavailable')
+  assert.equal(cutoffs[3]?.grossProfitStatus, 'complete')
 })
 
 test('Profit snapshot uses D/F in Rp juta, C for area, and excludes Regional 5 and Aneka Kayu', () => {
@@ -211,6 +456,19 @@ test('EVA Mapper: FORMAT EVA per-hectare columns are not parsed as RKAP', () => 
   assert.equal(result.records[0]?.rkap.profitBeforeTax, null)
 })
 
+test('EVA August snapshot normalizes declared Rp 000 for all REAL profit fields', () => {
+  const grid: unknown[][] = [
+    ['Agustus'], ['Laba Rugi Komoditi Karet per Kebun'],
+    ['No', 'Kebun', 'Luas TM', 'Rp 000', '', '', 'Laba Rugi per Ha'],
+    ['', '', '', 'L/R Kotor', 'L/R Operasional', 'L/R sebelum Pajak'],
+    ['1', 'Pasewaran', 450, 1_500_000, -800_000, 750_000],
+  ]
+  const record = parseEvaFormatOkSheet(grid, 'FORMAT EVA').records[0]
+  assert.equal(record?.real.grossProfit, 1_500_000_000)
+  assert.equal(record?.real.operatingProfit, -800_000_000)
+  assert.equal(record?.real.profitBeforeTax, 750_000_000)
+})
+
 test('EVA Mapper 3: parseEvaRealSdSheet parses Net Sales REAL (Account AA) across 12 months', () => {
   const grid: unknown[][] = [
     ['Estate', 'Unit', 'Akun', 'Deskripsi', 'SD Lalu', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'],
@@ -305,6 +563,7 @@ test('EVA Mapper: RKAP REKAP profit rows map monthly gross profit and PBT withou
   assert.equal(result.monthlyGrossProfitByCommodity?.get('karet')?.[3], null)
   assert.equal(result.monthlyGrossProfitByCommodity?.get('arabika')?.[1], null)
   assert.equal(result.monthlyGrossProfitByCommodity?.get('teh')?.[1], 200_000)
+  assert.equal(result.monthlyHppByCommodity?.get('teh')?.[1], 300_000)
   assert.equal(result.monthlyProfitBeforeTaxByCommodity?.get('karet')?.[1], -50_000)
   assert.equal(result.monthlyProfitBeforeTaxByCommodity?.get('arabika')?.[2], 0)
 })
