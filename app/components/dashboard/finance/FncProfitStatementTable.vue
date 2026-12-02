@@ -35,7 +35,7 @@ function amountBillion(value: number | null) {
 }
 const visible = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('id-ID')
-  if (!query) return rows.value.filter((row) => !row.parentId || expanded.value[row.parentId] !== false)
+  if (!query) return rows.value.filter((row) => !row.parentId || expanded.value[row.parentId] === true)
   const matching = new Set(rows.value.filter((row) => `${row.code || childCodes.value.get(row.id) || ''} ${row.label} ${row.id}`.toLocaleLowerCase('id-ID').includes(query)).map((row) => row.id))
   return rows.value.filter((row) => matching.has(row.id) || (row.parentId && matching.has(row.parentId))
     || (!row.parentId && rows.value.some((child) => child.parentId === row.id && matching.has(child.id))))
@@ -47,8 +47,8 @@ function amount(value: FinanceStatementValue) {
 function achievementClass(row: FinanceStatementNode) {
   if (row.achievementPercent === null) return row.id === 'ebitda' ? 'text-white' : 'text-slate-500'
   const favorable = row.comparisonKind === 'expense' ? row.achievementPercent <= 100 : row.achievementPercent >= 100
-  return favorable ? row.id === 'ebitda' ? 'text-emerald-200' : 'text-[#087b42]'
-    : row.id === 'ebitda' ? 'text-rose-200' : 'text-[#AC1F2B]'
+  return favorable ? row.id === 'ebitda' ? 'text-emerald-300' : 'text-[#087b42]'
+    : row.id === 'ebitda' ? 'text-rose-300' : 'text-[#AC1F2B]'
 }
 function status(value: FinanceStatementValue, opposite: FinanceStatementValue) {
   if (value.status === 'partial') return `Parsial · ${value.observed}/${value.expected}`
@@ -97,13 +97,13 @@ function hideFocusTooltip() {
 </script>
 
 <template>
-  <section class="min-w-0 overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-sm" aria-label="Detail Laba Rugi">
-    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-orange-100 px-5 py-4 sm:px-6">
+  <section class="min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs" aria-label="Detail Laba Rugi">
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
       <div class="flex min-w-0 items-center gap-3">
         <HugeiconsIcon :icon="File02Icon" :size="28" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
         <div class="min-w-0">
-          <h2 class="text-lg font-extrabold leading-tight text-slate-950 sm:text-2xl">Detail Laba Rugi</h2>
-          <p class="mt-1 text-xs text-slate-600">Hierarchical P&amp;L Statement · REAL vs RKAP · {{ financeRangeLabel(meta) }}</p>
+          <h2 class="text-lg font-extrabold leading-tight tracking-tight text-slate-900 sm:text-xl">Detail Laba Rugi</h2>
+          <p class="mt-0.5 text-xs text-slate-600">Laporan Laba Rugi Hierarkis · REAL vs RKAP · {{ financeRangeLabel(meta) }}</p>
         </div>
       </div>
       <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -129,21 +129,21 @@ function hideFocusTooltip() {
             <th scope="col" class="px-4 py-3 text-left font-bold">Uraian Akun</th>
             <th scope="col" class="px-4 py-2.5 text-right font-bold">REAL <span class="normal-case tracking-normal text-slate-400">(Rp M)</span></th>
             <th scope="col" class="px-4 py-2.5 text-right font-bold">RKAP <span class="normal-case tracking-normal text-slate-400">(Rp M)</span></th>
-            <th scope="col" class="px-4 py-2.5 text-right font-bold">Variance <span class="normal-case tracking-normal text-slate-400">(Rp M)</span></th>
+            <th scope="col" class="px-4 py-2.5 text-right font-bold">Selisih <span class="normal-case tracking-normal text-slate-400">(Rp M)</span></th>
             <th scope="col" class="px-4 py-2.5 text-right font-bold">Capaian</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="row in visible" :key="row.id" class="border-b border-slate-100 transition-colors"
-            :class="row.id === 'gross' ? 'bg-[#e8f4e9] font-bold text-[#23633d] hover:bg-[#dceede]' : row.id === 'operating' ? 'bg-[#fff0df] font-bold text-[#a54c12] hover:bg-[#ffe7ca]' : row.id === 'pbt' ? 'bg-[#edf0f3] font-bold text-slate-800 hover:bg-[#e4e8ec]' : row.id === 'ebitda' ? 'bg-[#674729] font-bold text-white hover:bg-[#735232]' : row.parentId ? 'bg-white text-slate-600 hover:bg-orange-50/50' : 'bg-white font-semibold text-slate-800 hover:bg-orange-50/50'"
+            :class="row.id === 'ebitda' ? 'bg-slate-900 font-bold text-white hover:bg-slate-800' : row.id === 'gross' || row.id === 'operating' || row.id === 'pbt' ? 'border-y border-slate-200 bg-slate-50 font-bold text-slate-900 hover:bg-slate-100/80' : row.parentId ? 'bg-white text-slate-600 hover:bg-slate-50/80' : 'bg-white font-semibold text-slate-900 hover:bg-slate-50/80'"
             @pointerenter="showPointerTooltip(row, $event)" @pointermove="showPointerTooltip(row, $event)" @pointerleave="hidePointerTooltip">
             <td class="px-3 py-2.5 text-center align-middle">
-              <span v-if="row.code || childCodes.get(row.id)" class="font-semibold tabular-nums tracking-wide" :class="row.id === 'ebitda' ? 'text-white' : row.parentId ? 'text-slate-500' : 'text-[#c05b13]'">{{ row.code || childCodes.get(row.id) }}</span>
+              <span v-if="row.code || childCodes.get(row.id)" class="font-semibold tabular-nums tracking-wide" :class="row.id === 'ebitda' ? 'text-slate-200' : row.parentId ? 'text-slate-500' : 'text-orange-700'">{{ row.code || childCodes.get(row.id) }}</span>
             </td>
             <th scope="row" class="px-4 py-2.5 text-left align-middle font-semibold leading-5">
               <span class="inline-flex max-w-full items-center gap-2">
-                <button v-if="parents.has(row.id)" type="button" class="inline-flex min-w-0 items-center gap-2 text-left hover:text-[#d85e00] focus-visible:rounded focus-visible:outline-2 focus-visible:outline-orange-500" :aria-expanded="expanded[row.id] !== false || !!search" @click="expanded[row.id] = expanded[row.id] === false">
-                  <HugeiconsIcon :icon="ArrowRight01Icon" :size="15" :stroke-width="2" class="shrink-0 text-[#d76818] transition-transform" :class="expanded[row.id] !== false || search ? 'rotate-90' : ''" aria-hidden="true" />
+                <button v-if="parents.has(row.id)" type="button" class="inline-flex min-w-0 items-center gap-2 text-left hover:text-orange-700 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-orange-500" :aria-expanded="expanded[row.id] === true || !!search" @click="expanded[row.id] = expanded[row.id] !== true">
+                  <HugeiconsIcon :icon="ArrowRight01Icon" :size="15" :stroke-width="2" class="shrink-0 text-orange-600 transition-transform" :class="expanded[row.id] === true || search ? 'rotate-90' : ''" aria-hidden="true" />
                   <span class="truncate">{{ row.label }}</span>
                 </button>
                 <span v-else class="truncate" :class="row.parentId ? 'pl-[23px] font-normal' : ''">{{ row.label }}</span>
@@ -191,7 +191,7 @@ function hideFocusTooltip() {
           <p class="mt-1 text-[10px] leading-4 text-slate-500">{{ activeTooltip.rkap.source }}<br>{{ availabilityLabel(activeTooltip.rkap) }} · {{ activeTooltip.rkap.observed }}/{{ activeTooltip.rkap.expected }}</p>
         </div>
       </div>
-      <div class="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[10px]"><div><span class="block text-slate-500">Variance · Rp</span><b class="mt-0.5 block break-all text-[11px] tabular-nums text-slate-900">{{ formatRupiahFull(activeTooltip.variance) }}</b></div><div><span class="block text-slate-500">Capaian</span><b class="mt-0.5 block text-[11px] tabular-nums text-slate-900">{{ formatPercent(activeTooltip.achievementPercent) }}</b></div></div>
+      <div class="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[10px]"><div><span class="block text-slate-500">Selisih · Rp</span><b class="mt-0.5 block break-all text-[11px] tabular-nums text-slate-900">{{ formatRupiahFull(activeTooltip.variance) }}</b></div><div><span class="block text-slate-500">Capaian</span><b class="mt-0.5 block text-[11px] tabular-nums text-slate-900">{{ formatPercent(activeTooltip.achievementPercent) }}</b></div></div>
       <div v-if="tooltipNotes(activeTooltip).length" class="mt-2 space-y-1 border-t border-slate-100 pt-2 text-[10px] leading-4 text-slate-500">
         <p v-for="note in tooltipNotes(activeTooltip)" :key="note">{{ note }}</p>
       </div>

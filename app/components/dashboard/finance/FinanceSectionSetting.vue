@@ -6,7 +6,16 @@ import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.
 import { formatNumberCompact, formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
 import { financeRangeLabel } from '~/utils/financeRangeLabel'
 import { hasProfitabilityObservation } from '~/utils/financeProfitabilityVisual'
-import { Analytics03Icon, Chart02Icon, Coins01Icon, Package01Icon, ScaleIcon, PercentCircleIcon } from '@hugeicons/core-free-icons'
+import {
+  ChartIncreaseIcon,
+  ChartLineData02Icon,
+  Coins01Icon,
+  Invoice02Icon,
+  Leaf01Icon,
+  ProfitIcon,
+  Wallet02Icon,
+  WeightScale01Icon,
+} from '@hugeicons/core-free-icons'
 import FncSummaryMonthlyPerformance from './FncSummaryMonthlyPerformance.vue'
 import FncSummaryMultiSeriesPieChart from './FncSummaryMultiSeriesPieChart.vue'
 import FncSummaryFinancialRatio from './FncSummaryFinancialRatio.vue'
@@ -73,34 +82,48 @@ function profitLossCoverageNarrative(data: FinanceProfitLossData) {
 const profitCoverage = computed(() => props.view.kind === 'profit-loss'
   ? profitLossCoverageNarrative(props.view.data.profitLoss) : [])
 
+const FINANCE_KPI_VISUALS = {
+  'Penjualan Bersih': { icon: Coins01Icon, accent: 'border-t-emerald-600', iconColor: 'text-emerald-600' },
+  'Laba Kotor': { icon: ChartIncreaseIcon, accent: 'border-t-teal-600', iconColor: 'text-teal-600' },
+  'Laba Sebelum Pajak': { icon: ProfitIcon, accent: 'border-t-indigo-600', iconColor: 'text-indigo-600' },
+  'Laba Operasional': { icon: ChartLineData02Icon, accent: 'border-t-blue-600', iconColor: 'text-blue-600' },
+  'Total Cash Cost': { icon: Wallet02Icon, accent: 'border-t-rose-600', iconColor: 'text-rose-600' },
+  'Cash Cost per Kg': { icon: WeightScale01Icon, accent: 'border-t-sky-600', iconColor: 'text-sky-600' },
+  'Produksi Kering': { icon: Leaf01Icon, accent: 'border-t-emerald-600', iconColor: 'text-emerald-600' },
+  'HPP / Total Production Cost': { icon: Invoice02Icon, accent: 'border-t-violet-600', iconColor: 'text-violet-600' },
+  'HPP': { icon: Invoice02Icon, accent: 'border-t-violet-600', iconColor: 'text-violet-600' },
+} as const
+
+function kpiVisual(label: keyof typeof FINANCE_KPI_VISUALS) {
+  return FINANCE_KPI_VISUALS[label]
+}
+
 function summaryKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): MetricCardItem[] {
   const netSales = data.kpi.netSales.real !== null
-    ? { label: 'Penjualan Bersih', metric: data.kpi.netSales, format: 'currency' as const, accent: 'green' as const }
+    ? { label: 'Penjualan Bersih' as const, metric: data.kpi.netSales, format: 'currency' as const }
     : meta?.periodBasis === 'cumulative' && data.profitComposition.status === 'complete' && data.profitComposition.totalReal !== null
-      ? { label: 'Laba Kotor', metric: { real: data.profitComposition.totalReal, rkap: null, variance: null,
+      ? { label: 'Laba Kotor' as const, metric: { real: data.profitComposition.totalReal, rkap: null, variance: null,
           achievementPercent: null, status: 'complete' as const }, format: 'currency' as const,
-          accent: 'green' as const, note: 'Alternatif dari EVA; Penjualan Bersih belum tersedia' }
+          note: 'Alternatif dari EVA; Penjualan Bersih belum tersedia' }
       : data.kpi.profitBeforeTax.real !== null
-        ? { label: 'Laba Sebelum Pajak', metric: data.kpi.profitBeforeTax, format: 'currency' as const,
-            accent: 'green' as const, note: 'Alternatif; Penjualan Bersih belum tersedia' }
-        : { label: 'Penjualan Bersih', metric: data.kpi.netSales, format: 'currency' as const, accent: 'green' as const }
+        ? { label: 'Laba Sebelum Pajak' as const, metric: data.kpi.profitBeforeTax, format: 'currency' as const,
+            note: 'Alternatif; Penjualan Bersih belum tersedia' }
+        : { label: 'Penjualan Bersih' as const, metric: data.kpi.netSales, format: 'currency' as const }
   const items = [
     netSales,
-    { label: 'Laba Sebelum Pajak', metric: data.kpi.profitBeforeTax, format: 'currency', accent: 'orange' },
-    { label: 'Total Cash Cost', metric: data.kpi.cashCostTotal, format: 'currency', accent: 'amber' },
-    { label: 'Cash Cost per Kg', metric: data.kpi.cashCostPerKg, format: 'currency', unit: '/kg', accent: 'orange' },
+    { label: 'Laba Sebelum Pajak' as const, metric: data.kpi.profitBeforeTax, format: 'currency' as const },
+    { label: 'Total Cash Cost' as const, metric: data.kpi.cashCostTotal, format: 'currency' as const },
+    { label: 'Cash Cost per Kg' as const, metric: data.kpi.cashCostPerKg, format: 'currency' as const, unit: '/kg' },
   ]
-  const colors = { green: 'border-t-emerald-600', orange: 'border-t-orange-500', amber: 'border-t-amber-500' } as const
-  const icons = [Coins01Icon, Analytics03Icon, Package01Icon, ScaleIcon]
   return items.map((item, index) => {
     const metric = item.metric
-    const accent = colors[item.accent as keyof typeof colors]
+    const visual = kpiVisual(item.label)
     const isPbt = index === 1
-    const value = metric.real == null ? isPbt ? 'Tidak tersedia' : '—' : item.format === 'currency' ? formatRupiahCompact(metric.real) : item.format === 'percent' ? formatPercent(metric.real) : formatNumberCompact(metric.real)
+    const value = metric.real == null ? isPbt ? 'Tidak tersedia' : '—' : item.format === 'currency' ? formatRupiahCompact(metric.real) : formatNumberCompact(metric.real)
     const variance = metric.variance == null ? null : `${metric.variance > 0 ? '+' : ''}${formatRupiahCompact(metric.variance)}`
     const context = isPbt
       ? metric.real == null ? 'REAL belum tersedia untuk filter ini' : metric.rkap == null ? 'RKAP belum tersedia' : `Selisih vs RKAP: ${variance}`
-      : 'note' in item && item.note ? item.note : metric.real == null ? 'Realisasi belum tersedia untuk filter ini' : metric.rkap == null ? 'Perbandingan RKAP belum tersedia' : metric.variance != null ? `Selisih vs RKAP: ${item.format === 'currency' ? formatRupiahCompact(metric.variance) : formatNumberCompact(metric.variance)}` : 'Realisasi pada konteks filter'
+      : 'note' in item && item.note ? item.note : metric.real == null ? 'Realisasi belum tersedia untuk filter ini' : metric.rkap == null ? 'Perbandingan RKAP belum tersedia' : metric.variance != null ? `Selisih vs RKAP: ${formatRupiahCompact(metric.variance)}` : 'Realisasi pada konteks filter'
     const tooltip = isPbt ? [
       'Laba Sebelum Pajak',
       `Periode: ${financeRangeLabel(meta)}`,
@@ -111,25 +134,23 @@ function summaryKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): Metric
       'Sumber: EVA',
       ...(metric.real == null || metric.rkap == null ? ['Cakupan REAL/RKAP belum lengkap untuk perbandingan.'] : []),
     ].join('\n') : undefined
-    return { id: item.label, label: item.label, value, unit: 'unit' in item ? item.unit : undefined, icon: icons[index], accent, iconColor: 'text-orange-500', iconStrokeWidth: 2, context, tooltip }
+    return { id: item.label, label: item.label, value, unit: 'unit' in item ? item.unit : undefined, icon: visual.icon, accent: visual.accent, iconColor: visual.iconColor, iconStrokeWidth: 2, context, tooltip }
   })
 }
 
 function cashCostKpis(data: FinanceCashCostData): MetricCardItem[] {
   const items = [
-    { label: 'Total Cash Cost', metric: data.kpi.totalCashCost, format: 'currency', accent: 'orange' },
-    { label: 'Cash Cost per Kg', metric: data.kpi.cashCostPerKg, format: 'currency', unit: '/kg', accent: 'amber' },
-    { label: 'Produksi Kering', metric: data.kpi.dryProductionKg, format: 'number', unit: 'kg', accent: 'green' },
-    { label: 'HPP / Total Production Cost', metric: data.kpi.totalHpp, format: 'currency', accent: 'blue' },
+    { label: 'Total Cash Cost' as const, metric: data.kpi.totalCashCost, format: 'currency' as const },
+    { label: 'Cash Cost per Kg' as const, metric: data.kpi.cashCostPerKg, format: 'currency' as const, unit: '/kg' },
+    { label: 'Produksi Kering' as const, metric: data.kpi.dryProductionKg, format: 'number' as const, unit: 'kg' },
+    { label: 'HPP / Total Production Cost' as const, metric: data.kpi.totalHpp, format: 'currency' as const },
   ]
-  const colors = { orange: 'border-t-orange-500', amber: 'border-t-amber-500', green: 'border-t-emerald-600', blue: 'border-t-sky-600' } as const
-  const icons = [Coins01Icon, Chart02Icon, Analytics03Icon, ScaleIcon]
-  return items.map((item, index) => {
+  return items.map((item) => {
     const metric = item.metric
-    const accent = colors[item.accent as keyof typeof colors]
+    const visual = kpiVisual(item.label)
     const value = metric.real == null ? '—' : item.format === 'currency' ? formatRupiahCompact(metric.real) : formatNumberCompact(metric.real)
     const context = metric.real == null ? 'Realisasi belum tersedia untuk filter ini' : metric.rkap == null ? 'Perbandingan RKAP belum tersedia' : metric.variance != null ? `Selisih vs RKAP: ${item.format === 'currency' ? formatRupiahCompact(metric.variance) : formatNumberCompact(metric.variance)}` : 'Realisasi pada konteks filter'
-    return { id: item.label, label: item.label, value, unit: 'unit' in item ? item.unit : undefined, icon: icons[index], accent, iconColor: 'text-orange-500', iconStrokeWidth: 2, context }
+    return { id: item.label, label: item.label, value, unit: 'unit' in item ? item.unit : undefined, icon: visual.icon, accent: visual.accent, iconColor: visual.iconColor, iconStrokeWidth: 2, context }
   })
 }
 
@@ -137,13 +158,14 @@ function profitLossKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): Met
   const metrics = new Map(data.profitLoss.comparison.map((row) => [row.id, row.metric]))
   const july = data.profitLoss.monthly.find((row) => row.month === 7)
   const items = [
-    { id: 'pnl-net-sales', label: 'Penjualan Bersih', metric: metrics.get('net-sales'), icon: Coins01Icon, accent: 'border-t-orange-500', iconColor: 'text-orange-500' },
-    { id: 'pnl-hpp', label: 'HPP', metric: metrics.get('hpp'), icon: Package01Icon, accent: 'border-t-violet-500', iconColor: 'text-orange-500' },
-    { id: 'pnl-gross-profit', label: 'Laba Kotor', metric: metrics.get('gross-profit'), icon: Analytics03Icon, accent: 'border-t-emerald-600', iconColor: 'text-orange-500' },
-    { id: 'pnl-operating-profit', label: 'Laba Operasional', metric: metrics.get('operating-profit'), icon: Chart02Icon, accent: 'border-t-sky-600', iconColor: 'text-orange-500' },
+    { id: 'pnl-net-sales', label: 'Penjualan Bersih' as const, metric: metrics.get('net-sales') },
+    { id: 'pnl-hpp', label: 'HPP' as const, metric: metrics.get('hpp') },
+    { id: 'pnl-gross-profit', label: 'Laba Kotor' as const, metric: metrics.get('gross-profit') },
+    { id: 'pnl-operating-profit', label: 'Laba Operasional' as const, metric: metrics.get('operating-profit') },
   ]
   return items.map((item) => {
     const metric = item.metric
+    const visual = kpiVisual(item.label)
     const id = item.id === 'pnl-net-sales' ? 'netSales' : item.id === 'pnl-gross-profit' ? 'grossProfit'
       : item.id === 'pnl-operating-profit' ? 'operatingProfit' : 'hpp'
     const coverage = july?.leadCoverage?.[id]
@@ -156,9 +178,9 @@ function profitLossKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): Met
       id: item.id,
       label: item.label,
       value: real,
-      icon: item.icon,
-      accent: item.accent,
-      iconColor: item.iconColor,
+      icon: visual.icon,
+      accent: visual.accent,
+      iconColor: visual.iconColor,
       iconStrokeWidth: 2,
       context: `${financeRangeLabel(meta)} · ${realIncomplete ? `${coverage!.observed}/${coverage!.expected} kebun-komoditas; ` : ''}${comparison}`,
       tooltip: `${item.label}\nPeriode: ${financeRangeLabel(meta)}\nREAL: ${partialReal != null ? `${formatRupiahFull(partialReal)} (parsial)` : `${formatRupiahFull(metric?.real ?? null)}${realIncomplete ? ' (parsial)' : ''}`}\nRKAP: ${formatRupiahFull(metric?.rkap ?? null)}${july?.leadBudgetCoverage?.[id] && (july.leadBudgetCoverage[id]!.observed < july.leadBudgetCoverage[id]!.expected || !july.leadBudgetCoverage[id]!.comparable) ? ' (parsial)' : ''}`,
@@ -185,14 +207,16 @@ function profitLossKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): Met
     <FncCCDetailTable :data="view.data" :period="view.period" />
   </div>
   <div v-else-if="view.kind === 'profit-loss' && view.data.profitLoss.effectivePeriod?.month === 7" class="space-y-5">
-    <p class="text-xs font-semibold text-orange-700">Data efektif: Januari–Juli 2026 · Profit &amp; Loss memakai cut-off tetap meski filter global berbeda.</p>
+    <div role="note" class="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-orange-200/80 bg-orange-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700">
+      <span class="inline-flex items-center gap-1.5 font-bold text-orange-900"><span class="size-1.5 rounded-full bg-[#FF6900]" aria-hidden="true" />Data efektif: Januari–Juli 2026</span>
+      <span class="text-slate-400" aria-hidden="true">·</span>
+      <span>Profit &amp; Loss memakai cut-off tetap meski filter global berbeda.</span>
+    </div>
     <MetricCardGrid :items="profitLossKpis(view.data, view.data.profitLoss.effectivePeriod)" ariaLabel="Finance Profit & Loss KPI" />
     <FncProfitComparison :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
     <FncProfitWaterfall :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,43fr)_minmax(0,57fr)]">
-      <FncProfitExpenseStructure :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-      <FncProfitProfitabilityMatrix :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    </div>
+    <FncProfitExpenseStructure :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
+    <FncProfitProfitabilityMatrix :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
     <FncProfitStatementTable :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
     <details v-if="profitCoverage.length" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
       <summary class="cursor-pointer font-bold">Catatan cakupan sumber</summary>

@@ -57,7 +57,9 @@ const resetClasses = computed(() => ({ emerald: 'bg-emerald-600 hover:bg-emerald
         <Transition name="filter-progress">
           <div v-if="progressPlacement === 'header' && statusText && statusLoading" class="filter-progress-content flex w-full flex-col items-end gap-1" role="status" aria-live="polite">
             <span class="text-[10px] font-medium text-slate-500">{{ statusLoadingText }}</span>
-            <span class="filter-loader" aria-hidden="true" />
+            <span class="filter-ball-track" aria-hidden="true">
+              <span class="filter-ball" />
+            </span>
           </div>
         </Transition>
       </div>
@@ -69,17 +71,19 @@ const resetClasses = computed(() => ({ emerald: 'bg-emerald-600 hover:bg-emerald
         <AnalysisRangePicker v-else :tone="tone" :aria-label="field.label" :preset="field.preset" :start-month="field.startMonth" :end-month="field.endMonth" :max-month="field.maxMonth" :disabled="loading || field.disabled" @update:range="emit('rangeChange', field.id, $event)" />
       </div>
     </div>
-    <div v-if="chips.length || (progressPlacement === 'footer' && statusText && statusLoading)" class="flex flex-wrap items-end justify-between gap-3 text-xs">
+    <div v-if="chips.length || (progressPlacement === 'footer' && statusText && statusLoading)" class="flex flex-wrap items-center justify-between gap-3 text-xs">
       <div v-if="chips.length" class="flex flex-wrap items-center gap-2">
-      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Filter Aktif:</span>
-      <span v-for="chip in chips" :key="chip.id" class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold" :class="chip.tone === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-700'">
-        {{ chip.label }}: <strong>{{ chip.value }}</strong>
-        <button v-if="chip.removable !== false" type="button" class="font-bold hover:opacity-60 focus-visible:outline-2" :aria-label="`Hapus filter ${chip.label}`" @click="emit('removeChip', chip.id)">×</button>
-      </span>
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Filter Aktif:</span>
+        <span v-for="chip in chips" :key="chip.id" class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold" :class="chip.tone === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-700'">
+          {{ chip.label }}: <strong>{{ chip.value }}</strong>
+          <button v-if="chip.removable !== false" type="button" class="font-bold hover:opacity-60 focus-visible:outline-2 cursor-pointer" :aria-label="`Hapus filter ${chip.label}`" @click="emit('removeChip', chip.id)">×</button>
+        </span>
       </div>
       <Transition name="filter-progress">
-        <div v-if="progressPlacement === 'footer' && statusText && statusLoading" class="filter-progress-content w-full sm:ml-auto sm:w-64" role="status" aria-live="polite">
-          <span class="filter-loader" aria-hidden="true" />
+        <div v-if="progressPlacement === 'footer' && statusText && statusLoading" class="filter-progress-content ml-auto flex items-center justify-end" role="status" aria-live="polite">
+          <span class="filter-ball-track" aria-hidden="true">
+            <span class="filter-ball" />
+          </span>
           <span class="sr-only">{{ statusLoadingText }}</span>
         </div>
       </Transition>
@@ -88,37 +92,48 @@ const resetClasses = computed(() => ({ emerald: 'bg-emerald-600 hover:bg-emerald
 </template>
 
 <style scoped>
-.filter-loader {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: rgb(15 23 42 / 12%);
+.filter-ball-track {
+  --size: 20px;
+  --timing: 0.7s;
+  --displace: 70px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: calc(var(--size) + var(--displace) + 20px);
+  padding: 2px 10px;
 }
 
-.filter-loader::before {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: #41b883;
-  content: '';
-  animation: filter-loader-moving 1s ease-in-out infinite;
+.filter-ball {
+  display: block;
+  border-radius: 50%;
+  width: var(--size);
+  height: var(--size);
+  background: #009846;
+  margin-right: var(--displace);
+  will-change: transform, background-color;
+  animation: filter-ball-ptpn var(--timing) infinite alternate cubic-bezier(0.68, -0.55, 0.265, 1.55);
 }
 
 .filter-progress-content {
-  max-height: 32px;
-  margin-top: 6px;
-  overflow: hidden;
+  max-height: 44px;
+  margin-top: 4px;
+  overflow: visible;
 }
 
-@keyframes filter-loader-moving {
-  50% { width: 100%; }
-  100% { left: 100%; width: 0; }
+@keyframes filter-ball-ptpn {
+  0% {
+    background: #009846;
+    transform: translateX(var(--displace));
+  }
+
+  50% {
+    background: #f26522;
+  }
+
+  100% {
+    background: #0072bc;
+    transform: translateX(0px);
+  }
 }
 
 .filter-progress-enter-active,
@@ -135,8 +150,14 @@ const resetClasses = computed(() => ({ emerald: 'bg-emerald-600 hover:bg-emerald
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .filter-loader::before { width: 100%; animation: none; }
+  .filter-ball {
+    background: linear-gradient(135deg, #009846 0%, #f26522 50%, #0072bc 100%);
+    transform: translateX(calc(var(--displace) / 2));
+    animation: none;
+  }
   .filter-progress-enter-active,
-  .filter-progress-leave-active { transition: none; }
+  .filter-progress-leave-active {
+    transition: none;
+  }
 }
 </style>

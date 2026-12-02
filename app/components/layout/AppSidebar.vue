@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useSidebar } from '~/composables/useSidebar'
 import {
@@ -63,7 +63,8 @@ const navigation: Array<{
         icon: Leaf01Icon,
         children: [
           { label: 'Dashboard Produksi', to: '/production' },
-          { label: 'Lead Measure Karet', to: '/production/lead-measure-karet' }
+          { label: 'Lead Measure Karet', to: '/production/lead-measure-karet' },
+          { label: 'Curah Hujan', to: '/production/curah-hujan' }
         ]
       },
       { label: 'Finance', to: '/finance', icon: Wallet01Icon },
@@ -109,7 +110,7 @@ function handleNavClick(item: NavigationItem, event: MouseEvent) {
       const target = event.currentTarget as HTMLElement
       if (target) {
         const rect = target.getBoundingClientRect()
-        const popoverHeight = 120
+        const popoverHeight = 168
         const top = Math.max(12, Math.min(window.innerHeight - popoverHeight, rect.top))
         flyoutPosition.value = {
           top,
@@ -266,7 +267,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                   ? 'size-12 mx-auto justify-center rounded-2xl'
                   : 'min-h-11 justify-between px-3.5 py-2.5 rounded-xl',
                 isActive(item.to) || (item.children && isGroupActive(item)) || (isDesktopCollapsed && activeFlyoutItem?.label === item.label)
-                  ? (item.label === 'Finance' ? 'bg-orange-50 text-orange-700 shadow-2xs' : 'bg-[#eaf2fd] text-sky-700 shadow-2xs')
+                  ? 'bg-[#eaf2fd] text-sky-700 shadow-2xs'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               ]"
               :title="item.label + (item.status === 'planned' ? ' (Soon)' : '')"
@@ -278,7 +279,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                 v-if="isActive(item.to) || (item.children && isGroupActive(item))"
                 class="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full transition-all"
                 :class="isDesktopCollapsed ? 'h-7 w-1' : 'h-6 w-1'"
-                :style="{ backgroundColor: item.label === 'Finance' ? '#ff8a00' : '#0284c7' }"
+                :style="{ backgroundColor: '#0284c7' }"
                 aria-hidden="true"
               />
 
@@ -306,7 +307,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                   :class="[
                     isDesktopCollapsed ? 'size-[25px]' : 'size-[22px]',
                     isActive(item.to) || (item.children && isGroupActive(item)) || (isDesktopCollapsed && activeFlyoutItem?.label === item.label)
-                      ? (item.label === 'Finance' ? 'text-orange-500' : 'text-sky-600')
+                      ? 'text-sky-600'
                       : 'text-slate-500 group-hover:text-slate-700 group-hover:scale-105'
                   ]"
                 />
@@ -317,7 +318,7 @@ watch(isDesktopCollapsed, (collapsed) => {
                   v-if="!isDesktopCollapsed"
                   class="truncate text-[13.5px] tracking-tight leading-none transition-colors"
                   :class="isActive(item.to) || (item.children && isGroupActive(item))
-                    ? (item.label === 'Finance' ? 'font-semibold text-orange-700' : 'font-semibold text-sky-800')
+                    ? 'font-semibold text-sky-800'
                     : 'font-medium text-slate-700 group-hover:text-slate-900'"
                 >
                   {{ item.label }}

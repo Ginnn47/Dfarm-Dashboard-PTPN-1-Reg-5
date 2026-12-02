@@ -21,6 +21,14 @@ export default defineNuxtConfig({
       financeEvaSheetsJson: '',
       financeLm13SpreadsheetId: '',
       financeLm13SheetsJson: '',
+      rainfall2024SpreadsheetId: '',
+      rainfall2024SheetsJson: '',
+      rainfall2025SpreadsheetId: '',
+      rainfall2025SheetsJson: '',
+      rainfall2026SpreadsheetId: '',
+      rainfall2026SheetsJson: '',
+      rainfallHistSpreadsheetId: '',
+      rainfallHistSheetsJson: '',
     },
   },
 
@@ -58,8 +66,8 @@ export default defineNuxtConfig({
   echarts: {
     // Nuxt renders charts as SVG on the server, then the browser uses Canvas.
     renderer: ['canvas', 'svg'],
-    charts: ['BarChart', 'LineChart', 'PieChart', 'ScatterChart', 'CustomChart', 'GaugeChart', 'TreemapChart', 'SunburstChart'],
-    components: ['GridComponent', 'TooltipComponent', 'LegendComponent', 'TitleComponent', 'DataZoomComponent', 'MarkLineComponent', 'MarkPointComponent', 'MarkAreaComponent', 'GraphicComponent']
+    charts: ['BarChart', 'LineChart', 'PieChart', 'ScatterChart', 'CustomChart', 'GaugeChart', 'TreemapChart', 'SunburstChart', 'HeatmapChart'],
+    components: ['GridComponent', 'TooltipComponent', 'LegendComponent', 'TitleComponent', 'DataZoomComponent', 'MarkLineComponent', 'MarkPointComponent', 'MarkAreaComponent', 'GraphicComponent', 'PolarComponent', 'VisualMapComponent']
   },
 
   vite: {

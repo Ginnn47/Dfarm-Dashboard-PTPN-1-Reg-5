@@ -650,3 +650,48 @@ test('July waterfall retains partial RKAP and derives labeled EVA fallbacks with
   assert.equal(bars[1]?.cumulative, null, 'unverified bridge has no calculated connector')
   assert.equal(bars[11]?.value, 47)
 })
+
+test('July profitability matrix aligns 1-to-1 with evaGrossProfitCutoffs and fills grossProfit when REAL SD lacks it', () => {
+  const realSd = Array.from({ length: 7 }, (_, index) => {
+    const month = index + 1
+    return [
+      { month, commodity: 'karet' as const, sourceSheet: 'REAL SD', status: 'partial' as const,
+        records: [
+          { estateCode: '7K01', estateName: 'Pasewaran', netSales: null, hpp: null, grossProfit: null, operatingProfit: null, profitBeforeTax: month * 2, areaHa: null },
+          { estateCode: '7K99', estateName: 'Alokasi Tambahan', netSales: 10, hpp: 5, grossProfit: 5, operatingProfit: null, profitBeforeTax: 1, areaHa: null },
+        ] },
+      { month, commodity: 'teh' as const, sourceSheet: 'REAL SD', status: 'complete' as const,
+        records: [
+          { estateCode: '7K28', estateName: 'Wonosari', netSales: month * 10, hpp: month * 6, grossProfit: month * 4, operatingProfit: month, profitBeforeTax: month, areaHa: null },
+          { estateCode: '7K26', estateName: 'Gunung Gambir', netSales: month * 20, hpp: month * 12, grossProfit: month * 8, operatingProfit: month * 2, profitBeforeTax: month * 2, areaHa: null },
+        ] },
+    ]
+  }).flat()
+  const grossCutoffs = Array.from({ length: 7 }, (_, index) => {
+    const month = index + 1
+    return [
+      { month, commodity: 'karet' as const, sourceSheet: 'KARET', status: 'complete' as const, grossProfitStatus: 'complete' as const,
+        records: [{ estateCode: '7K01', estateName: 'Pasewaran', grossProfit: month * 40, profitBeforeTax: month * 10, areaHa: null }] },
+      { month, commodity: 'teh' as const, sourceSheet: 'TEH', status: 'complete' as const, grossProfitStatus: 'complete' as const,
+        records: [
+          { estateCode: '7K28', estateName: 'Wonosari', grossProfit: month * 4, profitBeforeTax: month, areaHa: null },
+          { estateCode: '7K26', estateName: 'Gunung Gambir', grossProfit: month * 8, profitBeforeTax: month * 2, areaHa: null },
+        ] },
+    ]
+  }).flat()
+  const rkap = {
+    matrixReportingGroups: new Map([['teh', new Map([['WONOSARI', { label: 'Wonosari (GGB)', estateCodes: ['7K28', '7K26'] }]])]]),
+  } as unknown as ReturnType<typeof parseEvaRkapSheet>
+  const scoped = {
+    evaRealSdCutoffs: realSd,
+    evaGrossProfitCutoffs: grossCutoffs,
+    evaDetailProfitCutoffs: grossCutoffs,
+    evaData: { detailByCommodity: new Map() },
+  } as unknown as IngestedFinanceData
+  const rows = buildJulyProfitabilityMatrix(scoped, ['karet', 'teh'], rkap)
+  assert.deepEqual(rows.map((r) => `${r.commodity}/${r.estateCode}`).sort(), ['karet/7K01', 'teh/7K26', 'teh/7K28'])
+  const karet = rows.find((r) => r.commodity === 'karet')!
+  assert.equal(karet.grossProfit?.real, 280)
+  assert.deepEqual(karet.grossProfitYtdTrend?.map((p) => p.comparison.real), [40, 80, 120, 160, 200, 240, 280])
+  assert.equal(karet.reportingEntity?.realSource, 'REAL SD + EVA_DETAIL')
+})

@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { computed } from 'vue'
-import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { RefreshIcon, Settings02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/vue'
 
 export interface DataLoadingStateProps {
@@ -11,6 +11,8 @@ export interface DataLoadingStateProps {
   showRetry?: boolean
   retryText?: string
   palette?: 'ptpn' | 'warm'
+  dataSourceTo?: string
+  dataSourceText?: string
 }
 
 const props = withDefaults(defineProps<DataLoadingStateProps>(), {
@@ -21,6 +23,8 @@ const props = withDefaults(defineProps<DataLoadingStateProps>(), {
   showRetry: false,
   retryText: 'Coba Lagi',
   palette: undefined,
+  dataSourceTo: '',
+  dataSourceText: 'Kelola Pengaturan Sumber Data',
 })
 
 defineEmits<{
@@ -81,6 +85,7 @@ const bars = computed(() => {
     }"
     :aria-label="resolvedTitle"
     role="status"
+    aria-live="polite"
   >
     <!-- Four-Bar Wave Visual -->
     <div class="relative flex items-center justify-center">
@@ -144,7 +149,7 @@ const bars = computed(() => {
 
     <!-- Action Buttons Row -->
     <div
-      v-if="showRetry || $slots.actions"
+      v-if="showRetry || dataSourceTo || $slots.actions"
       class="mt-6 sm:mt-7 flex flex-wrap items-center justify-center gap-3"
     >
       <!-- Optional Retry Button -->
@@ -160,6 +165,16 @@ const bars = computed(() => {
 
       <!-- Page-specific Slot Actions -->
       <slot name="actions" />
+
+      <!-- Standardized Data Source Management Link -->
+      <NuxtLink
+        v-if="dataSourceTo"
+        :to="dataSourceTo"
+        class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
+      >
+        <HugeiconsIcon :icon="Settings02Icon" :size="16" />
+        <span>{{ dataSourceText }}</span>
+      </NuxtLink>
     </div>
   </section>
 </template>

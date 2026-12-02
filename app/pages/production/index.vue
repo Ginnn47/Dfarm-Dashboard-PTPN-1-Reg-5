@@ -25,7 +25,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
 import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
-import FilterGlobal, { type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
+import FilterGlobal, { type FilterChip, type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
 import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
 import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
 import { computed, ref } from 'vue'
@@ -97,11 +97,43 @@ const productionFilterFields = computed<FilterField[]>(() => [
   { id: 'tahunTanam', kind: 'dropdown', label: 'Tahun Tanam', value: filters.value.tahunTanam, options: [{ value: '', label: 'Semua TT' }, ...plantingYearOptions.value] },
 ])
 const hasProductionFilters = computed(() => Boolean(filters.value.tahun || filters.value.komoditas || filters.value.kebun || filters.value.afdeling || filters.value.tahunTanam || filters.value.rentangPreset !== 'ytd' || filters.value.bulanAwal !== '1' || filters.value.bulanAkhir !== '12'))
+const productionFilterChips = computed<FilterChip[]>(() => {
+  const chips: FilterChip[] = []
+  if (filters.value.tahun) {
+    chips.push({ id: 'tahun', label: 'Tahun', value: filters.value.tahun })
+  }
+  if (filters.value.rentangPreset !== 'ytd' || filters.value.bulanAwal !== '1' || filters.value.bulanAkhir !== '12') {
+    chips.push({ id: 'range', label: 'Rentang Analisis', value: productionRangeLabel.value })
+  }
+  if (filters.value.komoditas) {
+    const label = commodityOptions.value.find((o) => o.value === filters.value.komoditas)?.label || filters.value.komoditas
+    chips.push({ id: 'komoditas', label: 'Komoditas', value: label })
+  }
+  if (filters.value.kebun) {
+    const label = estateOptions.value.find((o) => o.value === filters.value.kebun)?.label || filters.value.kebun
+    chips.push({ id: 'kebun', label: 'Kebun', value: label })
+  }
+  if (filters.value.afdeling) {
+    const label = afdelingOptions.value.find((o) => o.value === filters.value.afdeling)?.label || filters.value.afdeling
+    chips.push({ id: 'afdeling', label: 'Afdeling', value: label })
+  }
+  if (filters.value.tahunTanam) {
+    chips.push({ id: 'tahunTanam', label: 'Tahun Tanam', value: filters.value.tahunTanam })
+  }
+  return chips
+})
 function changeProductionFilter(id: string, value: string) {
   filters.value = { ...filters.value, [id]: value }
 }
 function changeProductionRange(_id: string, value: { preset: ProductionDashboardFilters['rentangPreset']; startMonth: number; endMonth: number }) {
   filters.value = { ...filters.value, bulan: '', rentangPreset: value.preset, bulanAwal: String(value.startMonth), bulanAkhir: String(value.endMonth) }
+}
+function removeProductionChip(id: string) {
+  if (id === 'range') {
+    filters.value = { ...filters.value, bulan: '', rentangPreset: 'ytd', bulanAwal: '1', bulanAkhir: '12' }
+    return
+  }
+  filters.value = { ...filters.value, [id]: '' }
 }
 const productionKpiItems = computed<MetricCardItem[]>(() => [
   { id: 'actual', label: 'Total Produksi', icon: BoxesIcon, tone: 'emerald', value: metrics.value.totalActual, unit: 'Kg', trend: rkapDifferencePercent.value, trendLabel: 'vs RKAP', status: metrics.value.variance != null && metrics.value.variance >= 0 ? 'positive' : 'negative', context: 'Realisasi pada konteks filter' },
@@ -234,9 +266,9 @@ useDashboardEntranceAnimation(pageContainer, {
 
     <!-- FULL PHASE 2.6 DASHBOARD (RENDERED WHEN SOURCE IS AVAILABLE) -->
     <template v-else>
-      <FilterGlobal data-animate-section :fields="productionFilterFields" :show-reset="hasProductionFilters" :loading="isLoading" tone="emerald"
+      <FilterGlobal data-animate-section :fields="productionFilterFields" :chips="productionFilterChips" :show-reset="hasProductionFilters" :loading="isLoading" tone="emerald"
         :status-text="`${filteredRecords.length.toLocaleString('id-ID')} Record Detail`"
-        @change="changeProductionFilter" @range-change="changeProductionRange" @reset="resetProductionFilters" />
+        @change="changeProductionFilter" @range-change="changeProductionRange" @remove-chip="removeProductionChip" @reset="resetProductionFilters" />
 
       <section data-animate-section aria-labelledby="metric-summary">
         <div class="mb-4 flex items-end justify-between gap-4">

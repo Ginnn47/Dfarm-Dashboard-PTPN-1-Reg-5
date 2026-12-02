@@ -48,8 +48,8 @@ const rateNumber = (value: number | null) => value === null || !Number.isFinite(
 const rateAmount = (value: number | null) => value === null || !Number.isFinite(value) ? '—' : `Rp ${rateNumber(value)}/kg`
 const variance = (real: number | null, rkap: number | null) => estateCostVariancePercent(real, rkap)
 const varianceText = (value: number | null) => value === null ? '—' : `${value > 0 ? '+' : ''}${value.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
-const varianceTone = (value: number | null) => value === null || value === 0 ? 'text-slate-500' : value > 0 ? 'text-red-600' : 'text-emerald-700'
-const varianceBadgeTone = (value: number | null) => value === null || value === 0 ? 'bg-slate-100 text-slate-600' : value > 0 ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'
+const varianceTone = (value: number | null) => value === null || value === 0 ? 'text-slate-500' : value > 0 ? 'text-emerald-700' : 'text-red-600'
+const varianceBadgeTone = (value: number | null) => value === null || value === 0 ? 'bg-slate-100 text-slate-600' : value > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
 const maxRate = (real: number | null, rkap: number | null) => Math.max(0, real ?? 0, rkap ?? 0)
 
 function toggleEstate(estate: FinanceEstateCashCostItem) {

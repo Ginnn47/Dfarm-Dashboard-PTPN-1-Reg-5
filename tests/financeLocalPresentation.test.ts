@@ -81,3 +81,31 @@ test('estate HPP local presentation preserves palette, source shares and compari
   assert.equal(symbols.estateCostBarWidth(-5, 100), '0%')
   assert.equal(symbols.estateCostBarWidth(50, 100), '50%')
 })
+
+test('Finance sidebar uses blue active state and KPI cards use diverse non-orange icons and colors', () => {
+  const sidebar = readFileSync(new URL('../app/components/layout/AppSidebar.vue', import.meta.url), 'utf8')
+  assert.equal(sidebar.includes("item.label === 'Finance'"), false, 'Finance sidebar item must use standard blue active styling')
+  assert.equal(sidebar.includes('#ff8a00'), false, 'Sidebar must not use orange active bar for Finance')
+
+  const setting = readFileSync(new URL('../app/components/dashboard/finance/FinanceSectionSetting.vue', import.meta.url), 'utf8')
+  const { FINANCE_KPI_VISUALS } = localSymbols('FinanceSectionSetting.vue', ['FINANCE_KPI_VISUALS'],
+    ['Coins01Icon', 'ChartIncreaseIcon', 'ProfitIcon', 'ChartLineData02Icon', 'Wallet02Icon', 'WeightScale01Icon', 'Leaf01Icon', 'Invoice02Icon'],
+    ['Coins01Icon', 'ChartIncreaseIcon', 'ProfitIcon', 'ChartLineData02Icon', 'Wallet02Icon', 'WeightScale01Icon', 'Leaf01Icon', 'Invoice02Icon'])
+  const entries = Object.entries(FINANCE_KPI_VISUALS) as Array<[string, { icon: string; accent: string; iconColor: string }]>
+  for (const [label, visual] of entries) {
+    assert.equal(visual.accent.includes('orange'), false, `${label} accent must not be orange`)
+    assert.equal(visual.iconColor.includes('orange'), false, `${label} iconColor must not be orange`)
+  }
+  assert.equal(FINANCE_KPI_VISUALS['HPP'].icon, FINANCE_KPI_VISUALS['HPP / Total Production Cost'].icon)
+  assert.equal(FINANCE_KPI_VISUALS['HPP'].accent, FINANCE_KPI_VISUALS['HPP / Total Production Cost'].accent)
+  assert.equal(new Set([
+    FINANCE_KPI_VISUALS['Penjualan Bersih'].icon,
+    FINANCE_KPI_VISUALS['Laba Kotor'].icon,
+    FINANCE_KPI_VISUALS['Laba Sebelum Pajak'].icon,
+    FINANCE_KPI_VISUALS['Laba Operasional'].icon,
+    FINANCE_KPI_VISUALS['Total Cash Cost'].icon,
+    FINANCE_KPI_VISUALS['Cash Cost per Kg'].icon,
+    FINANCE_KPI_VISUALS['Produksi Kering'].icon,
+    FINANCE_KPI_VISUALS['HPP'].icon,
+  ]).size, 8, 'All 8 distinct Finance KPI metrics have distinct icons')
+})

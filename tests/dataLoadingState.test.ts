@@ -83,3 +83,17 @@ test('DataLoadingState 6: Integrated into Investment On-Farm page', () => {
   assert.equal(content.includes('Kembali ke Development Data'), true, 'Must provide return to development button')
   assert.equal(content.includes('Kelola Pengaturan Sumber Data'), true, 'Must provide manage data source button')
 })
+
+test('DataLoadingState 7: Integrated into Finance page with PTPN palette and uniform error actions', () => {
+  const compPath = path.resolve(process.cwd(), 'app/components/dashboard/reusable/DataLoadingState.vue')
+  const compContent = fs.readFileSync(compPath, 'utf-8')
+  assert.equal(compContent.includes('dataSourceTo?:'), true, 'Must support standardized dataSourceTo prop')
+
+  const pagePath = path.resolve(process.cwd(), 'app/pages/finance/index.vue')
+  const content = fs.readFileSync(pagePath, 'utf-8')
+  assert.equal(content.includes('<DataLoadingState'), true, 'Finance must render DataLoadingState')
+  assert.equal(content.includes('palette="warm"'), false, 'Finance must not override loader to warm orange palette')
+  assert.equal(content.includes('status="loading"'), true, 'Finance loaders must explicitly declare loading status')
+  assert.equal(content.includes('data-source-to="/data-source"'), true, 'Finance error loaders must link to Data Source management')
+  assert.equal(content.includes('Â·'), false, 'Finance badges must not contain mojibake separators')
+})

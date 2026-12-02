@@ -15,6 +15,9 @@ import { formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
 import { useLeadMeasureStore } from '~/data/leadmeasure/leadMeasureStore'
 import { parseLeadMeasureWorkbook } from '~/utils/leadMeasureWorkbookParser'
 import type { LeadMeasureDataset } from '~/data/leadmeasure/types'
+import { useRainfallStore } from '~/data/rainfall/rainfallStore'
+import { parseRainfallWorkbook } from '~/utils/rainfallWorkbookParser'
+import type { RainfallImportMode, RainfallWorkbookParseResult } from '~/data/rainfall/types'
 import {
   Target02Icon,
   Leaf01Icon,
@@ -35,6 +38,7 @@ import {
   AlertCircleIcon,
   AiChemistry02Icon,
   ChartBarStackedIcon,
+  CloudAngledRainIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/vue'
 
@@ -74,7 +78,16 @@ const leadMeasureParseResult = ref<LeadMeasureDataset | null>(null)
 const leadMeasureFileName = ref<string | null>(null)
 const isLeadMeasureParsing = ref(false)
 const leadMeasureFileInputRef = ref<HTMLInputElement | null>(null)
-const prodSubTab = ref<'masterfield' | 'lead-measure'>('masterfield')
+const rainfallStore = useRainfallStore()
+const rainfallParseResult = ref<RainfallWorkbookParseResult | null>(null)
+const rainfallSelectedFile = ref<File | null>(null)
+const rainfallFileName = ref<string | null>(null)
+const rainfallTargetYear = ref<number>(2025)
+const rainfallImportMode = ref<RainfallImportMode>('merge')
+const isRainfallParsing = ref(false)
+const showRainfallFormatGuide = ref(false)
+const rainfallFileInputRef = ref<HTMLInputElement | null>(null)
+const prodSubTab = ref<'masterfield' | 'lead-measure' | 'curah-hujan'>('masterfield')
 
 function syncFromRouteQuery() {
   if (route.query.domain === 'investment-on-farm' || route.query.tab === 'on-farm') {
@@ -82,6 +95,9 @@ function syncFromRouteQuery() {
   } else if (route.query.tab === 'lead-measure') {
     setActiveDomain('production')
     prodSubTab.value = 'lead-measure'
+  } else if (route.query.tab === 'curah-hujan') {
+    setActiveDomain('production')
+    prodSubTab.value = 'curah-hujan'
   } else if (route.query.domain === 'production' || route.query.tab === 'masterfield') {
     setActiveDomain('production')
     prodSubTab.value = 'masterfield'
@@ -92,6 +108,7 @@ onMounted(() => {
   devStore.initDevelopmentStore()
   onFarmStore.initOnFarmStore()
   leadMeasureStore.initLeadMeasureStore()
+  rainfallStore.initRainfallStore()
   syncFromRouteQuery()
 })
 
@@ -429,6 +446,104 @@ function resetLeadMeasureData() {
   leadMeasureFileName.value = null
   if (leadMeasureFileInputRef.value) leadMeasureFileInputRef.value.value = ''
   showToast('Data Lead Measure Karet dikembalikan ke data contoh (mock sample).', 'info')
+}
+
+const rainfallActiveReportingEstatesCount = computed(() => {
+  const active = new Set<string>()
+  for (const obs of rainfallStore.observations.value) {
+    if (obs.rainfallMm !== null && obs.rainfallMm > 0) {
+      active.add(obs.estateCode)
+    }
+  }
+  return active.size
+})
+
+const rainfallValidObservationsCount = computed(() =>
+  rainfallStore.observations.value.filter((obs) => obs.rainfallMm !== null).length
+)
+
+async function handleRainfallFile(file: File, explicitYear?: number) {
+  isRainfallParsing.value = true
+  rainfallSelectedFile.value = file
+  rainfallFileName.value = file.name
+  try {
+    const res = await parseRainfallWorkbook(file, {
+      fileName: file.name,
+      targetYear: explicitYear,
+    })
+    rainfallParseResult.value = res
+    if (res.reportingYear >= 2000 && res.reportingYear <= 2099) {
+      rainfallTargetYear.value = res.reportingYear
+    }
+    if (res.isValid) {
+      showToast(
+        `Berhasil mengurai workbook Curah Hujan ${res.reportingYear} (${res.summary.activeEstatesCount} kebun aktif, ${res.summary.validObservationsCount.toLocaleString('id-ID')} observasi).`,
+        'info'
+      )
+    } else {
+      showToast(res.validationErrors[0] || 'Workbook Curah Hujan tidak valid.', 'warning')
+    }
+  } catch (err: any) {
+    showToast(err?.message || 'Gagal mengurai file Excel Curah Hujan.', 'warning')
+    rainfallParseResult.value = null
+  } finally {
+    isRainfallParsing.value = false
+  }
+}
+
+async function handleRainfallFileSelect(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  await handleRainfallFile(file)
+}
+
+async function handleRainfallFileDrop(event: DragEvent) {
+  const file = event.dataTransfer?.files?.[0]
+  if (!file) return
+  await handleRainfallFile(file)
+}
+
+async function reparseRainfallForTargetYear() {
+  if (!rainfallSelectedFile.value) return
+  const year = Number(rainfallTargetYear.value)
+  if (!Number.isInteger(year) || year < 2000 || year > 2099) return
+  await handleRainfallFile(rainfallSelectedFile.value, year)
+}
+
+function cancelRainfallImport() {
+  rainfallParseResult.value = null
+  rainfallSelectedFile.value = null
+  rainfallFileName.value = null
+  if (rainfallFileInputRef.value) rainfallFileInputRef.value.value = ''
+}
+
+function applyRainfallImport() {
+  if (!rainfallParseResult.value || !rainfallParseResult.value.isValid) return
+  try {
+    const res = rainfallStore.applyParsedWorkbook(
+      rainfallParseResult.value,
+      rainfallImportMode.value
+    )
+    showToast(
+      `Sukses! Data Curah Hujan (tahun ${res.yearsLoaded.join(', ')}, ${res.observationsCount.toLocaleString('id-ID')} observasi) berhasil diterapkan ke dashboard.`,
+      'success'
+    )
+    cancelRainfallImport()
+  } catch (err: any) {
+    showToast(err?.message || 'Gagal menerapkan data Curah Hujan.', 'warning')
+  }
+}
+
+function resetRainfallBaseline() {
+  rainfallStore.resetRainfallData(true)
+  cancelRainfallImport()
+  showToast('Data Curah Hujan dikembalikan ke data contoh lokal (baseline).', 'info')
+}
+
+async function handleVerifyRainfallRemote() {
+  const res = await rainfallStore.verifyRemoteConnection()
+  showToast(res.message, res.ok ? 'success' : 'warning')
 }
 
 const showAdvancedConfig = ref(false)
@@ -912,6 +1027,15 @@ function handleSelectSource(sourceId: 'development' | 'google-sheets') {
           >
             <HugeiconsIcon :icon="Target02Icon" :size="16" />
             <span>Lead Measure Karet (2026 - LEAD MEASURE KARET.xlsx)</span>
+          </button>
+          <button
+            type="button"
+            class="flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all"
+            :class="prodSubTab === 'curah-hujan' ? 'bg-emerald-700 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+            @click="prodSubTab = 'curah-hujan'"
+          >
+            <HugeiconsIcon :icon="CloudAngledRainIcon" :size="16" />
+            <span>Curah Hujan (Curah Hujan 2024 &amp; 2025.xlsx)</span>
           </button>
         </div>
 
@@ -1452,6 +1576,342 @@ function handleSelectSource(sourceId: 'development' | 'google-sheets') {
                     {{ leadMeasureParseResult.reconciliation?.discrepancies.length ? leadMeasureParseResult.reconciliation.discrepancies.length + ' Selisih' : '100% Cocok' }}
                   </p>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Curah Hujan Container -->
+        <div v-show="prodSubTab === 'curah-hujan'" class="space-y-6">
+          <div class="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5EBE8] pb-5">
+            <div class="max-w-2xl">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex size-6 items-center justify-center rounded-lg bg-sky-100 text-sky-800">
+                  <HugeiconsIcon :icon="CloudAngledRainIcon" :size="16" />
+                </span>
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                  Sumber Data Curah Hujan Regional 5
+                </span>
+              </div>
+              <h3 class="mt-1.5 text-lg font-bold text-[#26312D]">
+                Kelola Berkas Excel Curah Hujan Harian (2024 &amp; 2025)
+              </h3>
+              <p class="mt-1 text-xs leading-5 text-[#5E6A65]">
+                Unggah workbook Excel <strong>Curah Hujan 2024.xlsx</strong> atau <strong>Curah Hujan 2025.xlsx</strong> (.xlsx) untuk mode Development Data, atau gunakan sumber live Google Sheets yang terkonfigurasi di server.
+              </p>
+            </div>
+
+            <!-- Dataset Status Pills -->
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2 text-xs">
+                <span class="text-[11px] font-medium text-sky-700">Status Data:</span>
+                <p class="mt-0.5 font-bold text-sky-900">
+                  {{ rainfallStore.isCustom.value ? 'Data Kustom Aktif' : 'Data Contoh (Baseline)' }}
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                <span class="text-[11px] text-slate-500">Tahun Tersedia:</span>
+                <p class="mt-0.5 font-bold text-slate-800">
+                  {{ rainfallStore.availableYears.value.join(', ') || '-' }}
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                <span class="text-[11px] text-slate-500">Kebun Aktif Melapor:</span>
+                <p class="mt-0.5 font-bold text-emerald-700 tabular-nums">
+                  {{ rainfallActiveReportingEstatesCount }} / {{ rainfallStore.estates.value.length }} Kebun
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                <span class="text-[11px] text-slate-500">Total Observasi:</span>
+                <p class="mt-0.5 font-bold text-slate-900 tabular-nums">
+                  {{ rainfallValidObservationsCount.toLocaleString('id-ID') }}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Source Banner -->
+          <div
+            class="rounded-xl border p-5 space-y-3"
+            :class="activeSourceId === 'google-sheets'
+              ? 'border-sky-200 bg-sky-50/50'
+              : 'border-emerald-200 bg-emerald-50/50'"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span
+                    class="size-2 rounded-full"
+                    :class="activeSourceId === 'google-sheets'
+                      ? (rainfallStore.connectionVerified.value
+                          ? 'bg-emerald-600'
+                          : rainfallStore.connectionError.value
+                            ? 'bg-rose-600'
+                            : 'bg-amber-500')
+                      : (rainfallStore.isCustom.value ? 'bg-emerald-600' : 'bg-amber-500')"
+                  />
+                  <h4 class="text-sm font-bold text-slate-900">
+                    {{
+                      activeSourceId === 'google-sheets'
+                        ? 'Mode Aktif: Google Sheets (Live API Read-Only)'
+                        : (rainfallStore.isCustom.value
+                            ? 'Mode Aktif: Development Data (Data Kustom Excel)'
+                            : 'Mode Aktif: Development Data (Baseline Lokal)')
+                    }}
+                  </h4>
+                  <span
+                    v-if="activeSourceId === 'google-sheets'"
+                    class="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                    :class="rainfallStore.connectionVerified.value
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : rainfallStore.connectionError.value
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-slate-200 text-slate-700'"
+                  >
+                    {{
+                      rainfallStore.isVerifyingConnection.value
+                        ? 'Memeriksa...'
+                        : rainfallStore.connectionVerified.value
+                          ? 'Terhubung'
+                          : rainfallStore.connectionError.value
+                            ? 'Gagal Terhubung'
+                            : 'Belum Diverifikasi'
+                    }}
+                  </span>
+                </div>
+
+                <p class="text-xs text-slate-600">
+                  <template v-if="activeSourceId === 'google-sheets'">
+                    Endpoint: <strong class="text-slate-800">/api/v1/dashboard/rainfall?source=google-sheets</strong>
+                    <span v-if="rainfallStore.connectionError.value" class="ml-2 font-semibold text-rose-700">
+                      · {{ rainfallStore.connectionError.value }}
+                    </span>
+                    <span v-else-if="rainfallStore.connectionVerified.value && rainfallStore.remoteResponse.value" class="ml-2 text-emerald-800">
+                      · Tahun live: {{ rainfallStore.remoteResponse.value.data.source.yearsLoaded.join(', ') }}
+                    </span>
+                  </template>
+                  <template v-else>
+                    Sumber: <strong class="text-slate-800">{{ rainfallStore.localDataset.value.metadata.fileNames.join(', ') || rainfallStore.localDataset.value.metadata.label }}</strong>
+                    · {{ rainfallStore.localDataset.value.sheetNames.join(', ') }}
+                  </template>
+                </p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button
+                  v-if="activeSourceId === 'google-sheets'"
+                  type="button"
+                  :disabled="rainfallStore.isVerifyingConnection.value"
+                  class="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-white px-3.5 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-60 transition-colors shadow-2xs cursor-pointer"
+                  @click="handleVerifyRainfallRemote"
+                >
+                  <HugeiconsIcon :icon="RefreshIcon" :size="14" :class="rainfallStore.isVerifyingConnection.value ? 'animate-spin' : ''" />
+                  <span>{{ rainfallStore.isVerifyingConnection.value ? 'Memeriksa Koneksi...' : 'Periksa Koneksi Live' }}</span>
+                </button>
+
+                <button
+                  v-if="rainfallStore.isCustom.value"
+                  type="button"
+                  class="rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors shadow-2xs cursor-pointer"
+                  @click="resetRainfallBaseline"
+                >
+                  Reset ke Data Baseline
+                </button>
+
+                <NuxtLink
+                  to="/production/curah-hujan"
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors shadow-xs"
+                >
+                  <span>Buka Dashboard Curah Hujan →</span>
+                </NuxtLink>
+              </div>
+            </div>
+          </div>
+
+          <!-- Upload Settings & Dropzone -->
+          <div class="space-y-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label class="block rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Tahun Pelaporan Data
+                </span>
+                <div class="mt-1.5 flex items-center gap-2">
+                  <input
+                    v-model.number="rainfallTargetYear"
+                    type="number"
+                    min="2000"
+                    max="2099"
+                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
+                    @change="reparseRainfallForTargetYear"
+                  >
+                </div>
+                <span class="mt-1 block text-[11px] text-slate-500">
+                  Otomatis terdeteksi dari nama sheet atau nama berkas, dapat disesuaikan sebelum diterapkan.
+                </span>
+              </label>
+
+              <label class="block rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Mode Penerapan
+                </span>
+                <select
+                  v-model="rainfallImportMode"
+                  class="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value="merge">Gabungkan (Multi-Tahun)</option>
+                  <option value="replace">Gantikan Dataset Aktif</option>
+                </select>
+                <span class="mt-1 block text-[11px] text-slate-500">
+                  Mode Gabungkan hanya memperbarui tahun terpilih dan mempertahankan data tahun lain.
+                </span>
+              </label>
+            </div>
+
+            <div
+              class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 p-8 text-center transition-colors hover:border-sky-500 hover:bg-sky-50/20 cursor-pointer"
+              @dragover.prevent
+              @drop.prevent="handleRainfallFileDrop"
+              @click="rainfallFileInputRef?.click()"
+            >
+              <input
+                ref="rainfallFileInputRef"
+                type="file"
+                accept=".xlsx"
+                class="hidden"
+                @change="handleRainfallFileSelect"
+              >
+              <div class="flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-700">
+                <HugeiconsIcon :icon="Upload02Icon" :size="24" />
+              </div>
+              <p class="mt-3 text-sm font-bold text-slate-800">
+                {{ isRainfallParsing ? 'Sedang mengurai workbook Curah Hujan...' : 'Klik atau seret file Curah Hujan 2024 / 2025 (.xlsx) ke sini' }}
+              </p>
+              <p class="mt-1 text-xs text-slate-500">
+                Sistem membaca sheet detail harian (Curah Hujan &lt;TAHUN&gt;, Blok 1 kolom C..AI) dan melewati rekap Data CH per Bulan
+              </p>
+            </div>
+
+            <!-- Parsed Result Diagnostics Card -->
+            <div
+              v-if="rainfallParseResult"
+              class="rounded-2xl border p-5 space-y-4"
+              :class="rainfallParseResult.isValid
+                ? 'border-sky-200 bg-sky-50/40'
+                : 'border-rose-200 bg-rose-50/50'"
+            >
+              <div class="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <HugeiconsIcon
+                      :icon="rainfallParseResult.isValid ? CheckmarkCircle02Icon : AlertCircleIcon"
+                      :size="18"
+                      :class="rainfallParseResult.isValid ? 'text-emerald-600' : 'text-rose-600'"
+                    />
+                    <h4 class="text-sm font-bold text-slate-900">
+                      {{ rainfallParseResult.isValid ? 'Workbook Siap Diterapkan' : 'Validasi Workbook Gagal' }}
+                    </h4>
+                  </div>
+                  <p class="mt-1 text-xs text-slate-600">
+                    Berkas: <strong class="text-slate-800">{{ rainfallParseResult.fileName }}</strong>
+                    <template v-if="rainfallParseResult.sheetName">
+                      · Sheet: <strong class="text-slate-800">{{ rainfallParseResult.sheetName }}</strong>
+                    </template>
+                    · Tahun: <strong class="text-slate-800">{{ rainfallParseResult.reportingYear }}</strong>
+                  </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    @click="cancelRainfallImport"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    v-if="rainfallParseResult.isValid"
+                    type="button"
+                    class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 shadow-xs cursor-pointer"
+                    @click="applyRainfallImport"
+                  >
+                    Terapkan Data Ini ke Dashboard
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="!rainfallParseResult.isValid && rainfallParseResult.validationErrors.length" class="rounded-xl border border-rose-200 bg-white p-3.5">
+                <p class="text-xs font-bold text-rose-800">Rincian Kesalahan Validasi:</p>
+                <ul class="mt-1.5 list-disc space-y-1 pl-4 text-xs text-rose-700">
+                  <li v-for="(errMsg, idx) in rainfallParseResult.validationErrors" :key="idx">
+                    {{ errMsg }}
+                  </li>
+                </ul>
+              </div>
+
+              <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div class="rounded-xl border border-sky-100 bg-white p-3.5 shadow-2xs">
+                  <span class="text-[11px] font-medium text-slate-500">Kebun Aktif</span>
+                  <p class="mt-1 text-base font-bold text-emerald-700 tabular-nums">
+                    {{ rainfallParseResult.summary.activeEstatesCount }} / {{ rainfallParseResult.summary.totalEstatesDetected }}
+                  </p>
+                </div>
+                <div class="rounded-xl border border-sky-100 bg-white p-3.5 shadow-2xs">
+                  <span class="text-[11px] font-medium text-slate-500">Observasi Valid</span>
+                  <p class="mt-1 text-base font-bold text-slate-900 tabular-nums">
+                    {{ rainfallParseResult.summary.validObservationsCount.toLocaleString('id-ID') }} Hari
+                  </p>
+                </div>
+                <div class="rounded-xl border border-sky-100 bg-white p-3.5 shadow-2xs">
+                  <span class="text-[11px] font-medium text-slate-500">Normalisasi "-"</span>
+                  <p class="mt-1 text-base font-bold text-slate-800 tabular-nums">
+                    {{ rainfallParseResult.summary.dashNormalizedCount.toLocaleString('id-ID') }} Sel
+                  </p>
+                </div>
+                <div class="rounded-xl border border-sky-100 bg-white p-3.5 shadow-2xs">
+                  <span class="text-[11px] font-medium text-slate-500">Tgl Invalid Dilewati</span>
+                  <p class="mt-1 text-base font-bold text-amber-700 tabular-nums">
+                    {{ rainfallParseResult.summary.invalidDateSkippedCount }} Baris
+                  </p>
+                </div>
+                <div class="rounded-xl border border-sky-100 bg-white p-3.5 shadow-2xs">
+                  <span class="text-[11px] font-medium text-slate-500">Kebun Parsial / Blank</span>
+                  <p class="mt-1 text-base font-bold text-slate-700 tabular-nums">
+                    {{ rainfallParseResult.summary.partialEstatesCount }} / {{ rainfallParseResult.summary.blankEstatesCount }}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Format Guide Accordion -->
+            <div class="rounded-xl border border-slate-200 bg-slate-50/70">
+              <button
+                type="button"
+                class="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-bold text-slate-800 hover:bg-slate-100/60 rounded-xl cursor-pointer"
+                :aria-expanded="showRainfallFormatGuide"
+                @click="showRainfallFormatGuide = !showRainfallFormatGuide"
+              >
+                <span class="flex items-center gap-2">
+                  <HugeiconsIcon :icon="InformationCircleIcon" :size="16" class="text-sky-700" />
+                  <span>Panduan Format Workbook Curah Hujan Regional 5</span>
+                </span>
+                <span class="text-[11px] font-semibold text-slate-500">
+                  {{ showRainfallFormatGuide ? 'Tutup' : 'Lihat Panduan' }}
+                </span>
+              </button>
+
+              <div v-show="showRainfallFormatGuide" class="border-t border-slate-200 px-4 py-3.5 text-xs leading-5 text-slate-600 space-y-2">
+                <p>
+                  <strong class="text-slate-800">1. Sheet Otoritatif:</strong> Gunakan sheet detail harian bernama <code>Curah Hujan &lt;TAHUN&gt;</code> (rentang <code>A1:CG403</code>). Sheet ringkasan <code>Data CH per Bulan</code> dilewati otomatis agar total tahunan tetap menyertakan bulan Mei secara akurat.
+                </p>
+                <p>
+                  <strong class="text-slate-800">2. Struktur Kolom Blok 1:</strong> Kolom A berisi nama bulan Indonesia (Januari–Desember), Kolom B berisi tanggal 1–31, dan Kolom C..AI (baris header) berisi 33 kebun PTPN I Regional 5 (dipetakan otomatis ke kode SAP <code>5K01</code>–<code>5K34</code>).
+                </p>
+                <p>
+                  <strong class="text-slate-800">3. Normalisasi &amp; Kejujuran Data:</strong> Tanda strip <code>"-"</code> dinormalisasi menjadi <code>0 mm</code> (hari kering), sel kosong dipertahankan sebagai <code>null</code> (tidak dianggap nol), dan tanggal tidak valid seperti 31 Apr/Jun/Sep/Nov serta 29 Feb non-kabisat dilewati otomatis.
+                </p>
               </div>
             </div>
           </div>

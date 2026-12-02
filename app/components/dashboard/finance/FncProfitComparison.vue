@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Chart02Icon } from '@hugeicons/core-free-icons'
+import { JusticeScale01Icon} from '@hugeicons/core-free-icons'
 import type {
   FinancePeriodMeta,
   FinanceProfitLossComparisonValue,
@@ -45,8 +45,11 @@ const selectedMetricId = ref<FinanceProfitLossMetricId>('grossProfit')
 const pinnedMonth = ref<number | null>(null)
 const hoverPreview = ref<{ metricId: FinanceProfitLossMetricId; month: number } | null>(null)
 const reducedMotion = ref(false)
+const tracksRevealed = ref(false)
 let observer: ResizeObserver | null = null
 let motionQuery: MediaQueryList | null = null
+let trackFrameA = 0
+let trackFrameB = 0
 
 const displayedRows = computed<FinanceProfitLossMonthlyMetric[]>(() => {
   const cutoff = props.meta?.month ?? 12
@@ -236,8 +239,16 @@ function chartOption(definition: MetricDefinition) {
     silent: true,
     tooltip: { show: false },
     data: comparisonFills,
+    animation: !reducedMotion.value,
+    animationDuration: reducedMotion.value ? 0 : 680,
+    animationEasing: 'cubicOut',
+    animationDelay: (index: number) => reducedMotion.value ? 0 : 180 + index * 45,
+    animationDurationUpdate: reducedMotion.value ? 0 : 480,
+    animationEasingUpdate: 'cubicInOut',
     renderItem: (_params: unknown, api: any) => ({
       type: 'polygon',
+      transition: ['shape', 'style'],
+      enterFrom: { style: { opacity: 0 } },
       shape: { points: [
         api.coord([api.value(0), api.value(2)]),
         api.coord([api.value(1), api.value(3)]),
@@ -249,14 +260,17 @@ function chartOption(definition: MetricDefinition) {
         'rgba(21, 150, 83, .18)',
         'rgba(255, 105, 0, .38)',
         'rgba(21, 150, 83, .38)',
-      ][api.value(6)], stroke: 'none' },
+      ][api.value(6)], stroke: 'none', opacity: 1 },
     }),
     z: 1,
   }
 
   return {
-    animationDuration: reducedMotion.value ? 0 : 340,
-    animationDurationUpdate: reducedMotion.value ? 0 : 300,
+    animation: !reducedMotion.value,
+    animationDuration: reducedMotion.value ? 0 : 850,
+    animationEasing: 'cubicOut',
+    animationDurationUpdate: reducedMotion.value ? 0 : 520,
+    animationEasingUpdate: 'cubicInOut',
     grid: { left: 42, right: 18, top: 18, bottom: 34, containLabel: true },
     tooltip: {
       trigger: 'axis',
@@ -264,7 +278,7 @@ function chartOption(definition: MetricDefinition) {
       triggerOn: 'mousemove|click',
       axisPointer: { type: 'line', lineStyle: { color: '#94a3b8', type: 'dashed' } },
       backgroundColor: '#fff',
-      borderColor: '#fed7aa',
+      borderColor: '#e2e8f0',
       borderWidth: 1,
       extraCssText: 'border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.14);',
       formatter: (items: any[]) => {
@@ -306,6 +320,8 @@ function chartOption(definition: MetricDefinition) {
         symbol: 'circle',
         symbolSize: 8,
         emphasis: { scale: 1.45, itemStyle: { borderWidth: 2.5 } },
+        animationDuration: reducedMotion.value ? 0 : 850,
+        animationEasing: 'cubicOut',
         lineStyle: { color: REAL_COLOR, width: 2.7 },
         itemStyle: { color: '#fff', borderColor: REAL_COLOR, borderWidth: 2 },
         ...(definition.id === 'operatingProfit' ? { areaStyle: { color: 'rgba(255, 105, 0, .10)', origin: 'auto' } } : {}),
@@ -328,6 +344,9 @@ function chartOption(definition: MetricDefinition) {
         symbol: 'circle',
         symbolSize: 7,
         emphasis: { scale: 1.5, itemStyle: { borderWidth: 2.5 } },
+        animationDuration: reducedMotion.value ? 0 : 850,
+        animationDelay: reducedMotion.value ? 0 : 120,
+        animationEasing: 'cubicOut',
         lineStyle: { color: RKAP_COLOR, width: 2.8, type: 'dashed' },
         itemStyle: { color: RKAP_COLOR, borderColor: '#fff', borderWidth: 1.8 },
         ...(definition.id === 'operatingProfit' ? { areaStyle: { color: 'rgba(21, 150, 83, .08)', origin: 'auto' } } : {}),
@@ -382,16 +401,18 @@ function comparisonTrackState(metric: FinanceProfitLossComparisonValue) {
   const percent = (value: number) => (value - minimum) / span * 100
   const zero = percent(0)
   const actual = percent(real)
+  const revealed = tracksRevealed.value || reducedMotion.value
   return {
     comparable: true,
     realStyle: {
       backgroundColor: REAL_COLOR,
-      left: `${Math.min(zero, actual)}%`,
-      width: `${Math.abs(actual - zero)}%`,
+      left: `${revealed ? Math.min(zero, actual) : zero}%`,
+      width: `${revealed ? Math.abs(actual - zero) : 0}%`,
     },
     targetStyle: {
       backgroundColor: RKAP_COLOR,
-      left: `${percent(rkap)}%`,
+      left: `${revealed ? percent(rkap) : zero}%`,
+      opacity: revealed ? '1' : '0',
     },
     zeroStyle: minimum < 0 ? { left: `${zero}%` } : { display: 'none' },
   }
@@ -459,8 +480,11 @@ const donutOption = computed(() => {
   const achievement = donutAchievement.value
   const progress = achievement === null ? 0 : Math.max(0, Math.min(achievement, 100))
   return {
-    animationDuration: 320,
-    animationDurationUpdate: 300,
+    animation: !reducedMotion.value,
+    animationDuration: reducedMotion.value ? 0 : 850,
+    animationEasing: 'cubicOut',
+    animationDurationUpdate: reducedMotion.value ? 0 : 560,
+    animationEasingUpdate: 'cubicInOut',
     tooltip: {
       trigger: 'item',
       confine: true,
@@ -484,7 +508,13 @@ const donutOption = computed(() => {
       },
     },
     series: [{
+      id: 'profit-summary-gauge',
       type: 'pie',
+      animationType: 'expansion',
+      animationEasing: 'cubicOut',
+      animationDuration: reducedMotion.value ? 0 : 850,
+      animationDurationUpdate: reducedMotion.value ? 0 : 560,
+      animationEasingUpdate: 'cubicInOut',
       radius: ['62%', '84%'],
       center: ['50%', '79%'],
       startAngle: 180,
@@ -511,6 +541,13 @@ onMounted(() => {
   motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotion.value = motionQuery.matches
   motionQuery.addEventListener('change', handleMotionChange)
+  if (reducedMotion.value) {
+    tracksRevealed.value = true
+  } else {
+    trackFrameA = requestAnimationFrame(() => {
+      trackFrameB = requestAnimationFrame(() => { tracksRevealed.value = true })
+    })
+  }
   if (!host.value) return
   hostWidth.value = host.value.clientWidth
   observer = new ResizeObserver(([entry]) => {
@@ -522,37 +559,35 @@ onMounted(() => {
 onUnmounted(() => {
   observer?.disconnect()
   motionQuery?.removeEventListener('change', handleMotionChange)
+  if (trackFrameA) cancelAnimationFrame(trackFrameA)
+  if (trackFrameB) cancelAnimationFrame(trackFrameB)
 })
 </script>
 
 <template>
-  <section ref="host" class="profit-shell min-w-0 rounded-2xl border border-orange-100 bg-[#FFF2EB]/75 p-4 shadow-xs sm:p-5" aria-label="Kinerja Laba dan Produksi empat metrik">
-    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-orange-100 px-1 pb-4">
+  <section ref="host" class="profit-shell min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5" aria-label="Kinerja Laba dan Produksi empat metrik">
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-1 pb-4">
       <div class="flex items-center gap-3">
-        <HugeiconsIcon :icon="Chart02Icon" :size="28" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
+        <HugeiconsIcon :icon="JusticeScale01Icon" :size="28" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
         <div>
-          <h2 class="text-lg font-extrabold leading-tight text-slate-950 sm:text-2xl">Kinerja Pendapatan, Beban &amp; Laba</h2>
-          <p class="mt-1 text-xs text-slate-600">Perbandingan REAL vs RKAP · {{ financeRangeLabel(meta) }}</p>
+          <h2 class="text-lg font-extrabold leading-tight tracking-tight text-slate-900 sm:text-xl">Kinerja Pendapatan, Beban &amp; Laba</h2>
+          <p class="mt-0.5 text-xs text-slate-600">Perbandingan REAL vs RKAP · {{ financeRangeLabel(meta) }}</p>
         </div>
       </div>
-      <div class="flex items-center gap-4 text-[10px] font-bold text-slate-800" aria-label="Legenda grafik">
+      <div class="flex items-center gap-4 rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700" aria-label="Legenda grafik">
         <span class="flex items-center gap-1.5"><i class="size-2.5 rounded-full bg-[#FF6900]" />REAL</span>
         <span class="flex items-center gap-1.5"><i class="size-2.5 rounded-full bg-[#159653]" />RKAP</span>
       </div>
     </header>
 
     <div class="profit-grid mt-4">
-      <article v-for="definition in METRICS" :key="definition.id" class="profit-chart min-w-0 rounded-2xl border border-orange-100 bg-white p-3.5 shadow-xs sm:p-4" :class="'profit-chart-' + definition.id" :aria-label="'Grafik ' + definition.title">
+      <article v-for="definition in METRICS" :key="definition.id" class="profit-chart min-w-0 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-xs sm:p-4" :class="'profit-chart-' + definition.id" :aria-label="'Grafik ' + definition.title">
         <div class="profit-chart-header">
-          <h3 class="text-sm font-extrabold leading-tight text-slate-950 sm:text-base">{{ definition.title }}</h3>
-          <p class="mt-0.5 text-[10px] text-slate-600">REAL vs RKAP · YTD</p>
-          <div class="mt-1.5 flex items-center justify-center gap-3 text-[9px] font-semibold text-slate-600" aria-hidden="true">
-            <span class="flex items-center gap-1"><i class="size-1.5 rounded-full bg-[#FF6900]" />REAL</span>
-            <span class="flex items-center gap-1"><i class="size-1.5 rounded-full bg-[#159653]" />RKAP</span>
-          </div>
+          <h3 class="text-sm font-extrabold leading-tight text-slate-900 sm:text-[15px]">{{ definition.title }}</h3>
+          <p class="mt-0.5 text-[11px] font-medium text-slate-500">YTD · Rp miliar</p>
         </div>
         <div v-if="mounted && hostWidth > 0 && hasMonthlyValues(definition.id)" class="profit-chart-body mt-2 min-h-0 flex-1" @mouseleave="clearPreview">
-        <VChart :option="chartOptions[definition.id]" :update-options="{ notMerge: true }" autoresize class="profit-echart h-full w-full" :style="{ height: chartHeight }" role="img" :aria-label="'Perbandingan bulanan REAL dan RKAP ' + definition.title"
+        <VChart :option="chartOptions[definition.id]" :update-options="{ notMerge: false }" autoresize class="profit-echart h-full w-full" :style="{ height: chartHeight }" role="img" :aria-label="'Perbandingan bulanan REAL dan RKAP ' + definition.title"
           @mouseover="previewPoint(definition.id, $event)" @click="pinPoint(definition.id, $event)" />
         </div>
         <div v-else class="profit-chart-body mt-2 flex min-h-[230px] flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 text-center text-xs text-slate-500">
@@ -607,7 +642,7 @@ onUnmounted(() => {
             <span v-if="donutAchievement !== null && donutAchievement > 100" class="profit-gauge-over">{{ activeMetricId === 'hpp' ? 'Di atas anggaran' : 'Di atas RKAP' }}</span>
           </div>
           <div class="gauge-wrap">
-            <VChart v-if="mounted && hostWidth > 0" :option="donutOption" :update-options="{ notMerge: true }" autoresize class="gauge-chart" role="img" :aria-label="gaugeTitle + ' ' + (donutAchievement === null ? 'tidak tersedia' : formatAchievement(donutAchievement))" />
+            <VChart v-if="mounted && hostWidth > 0" :option="donutOption" :update-options="{ notMerge: false }" autoresize class="gauge-chart" role="img" :aria-label="gaugeTitle + ' ' + (donutAchievement === null ? 'tidak tersedia' : formatAchievement(donutAchievement))" />
             <div class="gauge-center">
               <strong :class="donutAchievement === null ? 'is-unavailable' : ''">{{ donutAchievement === null ? '—' : formatAchievement(donutAchievement) }}</strong>
               <span>{{ donutAchievement === null ? 'Belum sebanding' : activeMetricId === 'hpp' ? 'Serapan' : 'Capaian' }}</span>
@@ -632,8 +667,8 @@ onUnmounted(() => {
 .profit-chart-hpp { grid-area: hpp; }
 .profit-chart-grossProfit { grid-area: gross; }
 .profit-chart-operatingProfit { grid-area: operating; }
-.profit-chart { display: flex; min-height: 360px; flex-direction: column; }
-.profit-chart-header { min-height: 50px; text-align: center; }
+.profit-chart { display: flex; min-height: 340px; flex-direction: column; }
+.profit-chart-header { min-height: 36px; text-align: center; }
 .profit-chart-body { min-height: 0; }
 .profit-echart { min-height: 0; height: 100% !important; }
 .profit-summary {
@@ -671,8 +706,8 @@ onUnmounted(() => {
 .comparison-track { position: relative; display: block; height: 8px; border-radius: 999px; background: rgb(255 237 213 / 25%); }
 .comparison-track.is-muted { background: rgb(255 237 213 / 13%); }
 .comparison-zero { position: absolute; z-index: 3; top: -2px; bottom: -2px; width: 1px; background: #fff7ed; }
-.comparison-real { position: absolute; z-index: 1; top: 0; height: 8px; border-radius: 999px; transition: left .25s ease, width .25s ease; }
-.comparison-target { position: absolute; z-index: 2; top: -3px; height: 14px; width: 3px; border-radius: 2px; transform: translateX(-50%); box-shadow: 0 0 0 1px rgb(22 101 52 / 45%); transition: left .25s ease; }
+.comparison-real { position: absolute; z-index: 1; top: 0; height: 8px; border-radius: 999px; transition: left 560ms cubic-bezier(.22, 1, .36, 1), width 560ms cubic-bezier(.22, 1, .36, 1); }
+.comparison-target { position: absolute; z-index: 2; top: -3px; height: 14px; width: 3px; border-radius: 2px; transform: translateX(-50%); box-shadow: 0 0 0 1px rgb(22 101 52 / 45%); transition: left 560ms cubic-bezier(.22, 1, .36, 1), opacity 320ms ease; }
 .profit-track-status { color: #f3c5ac; font-size: 9px; font-weight: 600; line-height: 1.15; }
 .profit-summary-detail { margin-top: auto; padding-top: 11px; border-top: 1px solid rgb(255 237 213 / 22%); }
 .profit-gauge-heading { display: flex; min-height: 34px; align-items: flex-start; justify-content: space-between; gap: 7px; }
@@ -691,7 +726,7 @@ onUnmounted(() => {
 .gauge-amounts strong { display: block; margin-top: 3px; color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .profit-gauge-note { margin: 8px 0 0; color: #f3c5ac; font-size: 10px; line-height: 1.3; text-align: center; }
 @container profit-shell (min-width: 690px) { .profit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "sales hpp" "summary summary" "gross operating"; } }
-@container profit-shell (min-width: 1120px) { .profit-grid { grid-template-columns: minmax(0, 36fr) minmax(0, 28fr) minmax(0, 36fr); grid-template-areas: "sales summary hpp" "gross summary operating"; grid-template-rows: repeat(2, minmax(360px, 1fr)); } }
+@container profit-shell (min-width: 1024px) { .profit-grid { grid-template-columns: minmax(0, 35fr) minmax(0, 30fr) minmax(0, 35fr); grid-template-areas: "sales summary hpp" "gross summary operating"; grid-template-rows: repeat(2, minmax(340px, 1fr)); } }
 @container profit-shell (max-width: 689px) { .profit-grid { grid-template-areas: "sales" "hpp" "summary" "gross" "operating"; } }
 @media (prefers-reduced-motion: reduce) { .profit-comparison-row, .comparison-real, .comparison-target { transition: none; } }
 </style>

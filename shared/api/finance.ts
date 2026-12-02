@@ -374,7 +374,7 @@ export interface FinanceProfitabilityMatrixItem {
     kind: 'estate' | 'group'
     sourceEstateCodes: string[]
     label: string
-    realSource: 'REAL SD' | 'REAL SD + EVA_DETAIL'
+    realSource: 'REAL SD' | 'REAL SD + EVA_DETAIL' | 'EVA_DETAIL'
     rkapSource: 'RKAP'
     coverage: FinanceDataStatus
     grossReconciliation: 'verified' | 'mismatch' | 'unavailable'

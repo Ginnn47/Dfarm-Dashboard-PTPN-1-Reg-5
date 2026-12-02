@@ -143,7 +143,7 @@ onMounted(() => {
       source-detail="Spreadsheets Eva Laba Rugi + LM 13"
       :source-tone="activeError ? 'error' : refreshing || initialLoading ? 'warning' : activeSource?.connectionStatus === 'available' ? 'success' : 'neutral'"
       :source-loading="refreshing || initialLoading" :updated-at="summary?.meta.generatedAt || cashCost?.meta.generatedAt" tone="orange" />
-    <DataLoadingState v-if="initialLoading" title="Memuat Finance Dashboard" description="Mengambil data Finance dari Google Sheets." badge-text="Finance API · Memuat data..." palette="warm" />
+    <DataLoadingState v-if="initialLoading" status="loading" title="Memuat Finance Dashboard" description="Dashboard sedang mengambil data Finance dari Google Sheets melalui backend Nitro." badge-text="Finance API · Memuat data..." />
     <div v-else class="space-y-5">
     <FilterGlobal :fields="financeFilterFields" :chips="financeFilterChips" :show-reset="hasFinanceFilters" :columns="4" tone="orange" :icon-stroke-width="2" aria-label="Filter Parameter Finance"
       :status-text="filterStatus" :status-tone="activeError ? 'warning' : 'default'"
@@ -165,10 +165,10 @@ onMounted(() => {
       />
       <DataLoadingState
         v-else-if="refreshing || loadingSection === 'summary'"
+        status="loading"
         title="Memuat Finance Summary"
-        description="Frontend sedang mengambil data dari endpoint Summary Finance dan Google Sheets server-side."
+        description="Dashboard sedang mengambil data Summary Finance dari Google Sheets melalui backend Nitro."
         badge-text="Finance API · Memuat data..."
-        palette="warm"
       />
       <DataLoadingState
         v-else
@@ -176,8 +176,9 @@ onMounted(() => {
         title="Finance Summary gagal dimuat"
         :description="summaryError?.message || 'Response Summary belum tersedia dari backend.'"
         badge-text="Finance API · Gagal terhubung"
-        palette="warm"
         :show-retry="Boolean(summaryError?.retryable)"
+        retry-text="Coba Lagi"
+        data-source-to="/data-source"
         @retry="loadSummaryData"
       />
     </div>
@@ -186,10 +187,10 @@ onMounted(() => {
       <FinanceSectionSetting v-if="cashCost?.data.payload" :view="{ kind: 'cash-cost', data: cashCost.data.payload, year: cashCost.meta.reportingPeriod.year, basis: cashCost.meta.reportingPeriod.periodBasis, period: cashCost.meta.reportingPeriod }" />
       <DataLoadingState
         v-else-if="refreshing || loadingSection === 'cash-cost'"
+        status="loading"
         title="Memuat Finance Cash Cost"
-        description="Frontend sedang mengambil data Cash Cost dari endpoint Finance dan Google Sheets server-side."
+        description="Dashboard sedang mengambil data Cash Cost Finance dari Google Sheets melalui backend Nitro."
         badge-text="Finance API · Memuat data..."
-        palette="warm"
       />
       <DataLoadingState
         v-else
@@ -197,8 +198,9 @@ onMounted(() => {
         title="Finance Cash Cost gagal dimuat"
         :description="cashCostError?.message || 'Response Cash Cost belum tersedia dari backend.'"
         badge-text="Finance API · Gagal terhubung"
-        palette="warm"
         :show-retry="Boolean(cashCostError?.retryable)"
+        retry-text="Coba Lagi"
+        data-source-to="/data-source"
         @retry="loadSummaryData"
       />
     </div>
@@ -208,19 +210,20 @@ onMounted(() => {
     </div>
     <DataLoadingState
       v-else-if="refreshing || loadingSection === 'summary'"
+      status="loading"
       title="Memuat Finance Profit & Loss"
-      description="Frontend sedang menyiapkan analisis Profit & Loss dari response EVA Finance."
-      badge-text="Finance API Â· Memuat data..."
-      palette="warm"
+      description="Dashboard sedang mengambil data Profit & Loss EVA Finance dari Google Sheets melalui backend Nitro."
+      badge-text="Finance API · Memuat data..."
     />
     <DataLoadingState
       v-else
       status="error"
       title="Finance Profit & Loss gagal dimuat"
       :description="summaryError?.message || 'Response Summary belum menyediakan model Profit & Loss.'"
-      badge-text="Finance API Â· Gagal terhubung"
-      palette="warm"
+      badge-text="Finance API · Gagal terhubung"
       :show-retry="Boolean(summaryError?.retryable)"
+      retry-text="Coba Lagi"
+      data-source-to="/data-source"
       @retry="loadSummaryData"
     />
     </div>

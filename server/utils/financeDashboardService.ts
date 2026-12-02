@@ -2117,31 +2117,42 @@ export function buildJulyProfitabilityMatrix(
     value !== null && value !== undefined && Number.isFinite(value) ? value : null
   for (const commodity of ids) {
     const detail = scoped.evaData.detailByCommodity.get(commodity)
+    const grossCutoff7 = scoped.evaGrossProfitCutoffs?.find((item) => item.commodity === commodity && item.month === 7)
+    const hasGrossCutoffs = Boolean(scoped.evaGrossProfitCutoffs?.some((item) => item.commodity === commodity && item.month <= 7))
     const groups = new Map<string, { estateName: string; count: number; memberCodes: string[]; kind: 'estate' | 'group' }>()
-    for (const record of detail?.records ?? []) {
-      if (record.isRegionalConsolidated) continue
-      const current = groups.get(record.estateCode)
-      groups.set(record.estateCode, { estateName: record.estateName,
-        count: (current?.count ?? 0) + 1, memberCodes: [record.estateCode], kind: 'estate' })
-    }
-    for (const cutoff of scoped.evaRealSdCutoffs ?? []) {
-      if (cutoff.commodity !== commodity || cutoff.month > 7) continue
-      for (const record of cutoff.records) {
-        if (/^7K\d{2}$/.test(record.estateCode) && !groups.has(record.estateCode)) {
-          groups.set(record.estateCode, { estateName: record.estateName,
-            count: 1, memberCodes: [record.estateCode], kind: 'estate' })
+    if (grossCutoff7) {
+      for (const record of grossCutoff7.records) {
+        if (!/^7K\d{2}$/.test(record.estateCode) || groups.has(record.estateCode)) continue
+        groups.set(record.estateCode, {
+          estateName: record.estateName, count: 1, memberCodes: [record.estateCode], kind: 'estate',
+        })
+      }
+    } else {
+      for (const record of detail?.records ?? []) {
+        if (record.isRegionalConsolidated) continue
+        const current = groups.get(record.estateCode)
+        groups.set(record.estateCode, { estateName: record.estateName,
+          count: (current?.count ?? 0) + 1, memberCodes: [record.estateCode], kind: 'estate' })
+      }
+      for (const cutoff of scoped.evaRealSdCutoffs ?? []) {
+        if (cutoff.commodity !== commodity || cutoff.month > 7) continue
+        for (const record of cutoff.records) {
+          if (/^7K\d{2}$/.test(record.estateCode) && !groups.has(record.estateCode)) {
+            groups.set(record.estateCode, { estateName: record.estateName,
+              count: 1, memberCodes: [record.estateCode], kind: 'estate' })
+          }
         }
       }
-    }
-    // Group only when the RKAP heading explicitly names every member. This
-    // retains the physical REAL SD rows while matching the plan's reporting grain.
-    for (const [identity, reportingGroup] of sourceRkap?.matrixReportingGroups?.get(commodity) ?? []) {
-      const parentCode = resolveEvaEstateInfo(identity).code
-      if (!/^7K\d{2}$/.test(parentCode)
-        || reportingGroup.estateCodes.some((code) => !groups.has(code))) continue
-      for (const code of reportingGroup.estateCodes) groups.delete(code)
-      groups.set(parentCode, { estateName: reportingGroup.label, count: 1,
-        memberCodes: reportingGroup.estateCodes, kind: 'group' })
+      // Group only when the RKAP heading explicitly names every member. This
+      // retains the physical REAL SD rows while matching the plan's reporting grain.
+      for (const [identity, reportingGroup] of sourceRkap?.matrixReportingGroups?.get(commodity) ?? []) {
+        const parentCode = resolveEvaEstateInfo(identity).code
+        if (!/^7K\d{2}$/.test(parentCode)
+          || reportingGroup.estateCodes.some((code) => !groups.has(code))) continue
+        for (const code of reportingGroup.estateCodes) groups.delete(code)
+        groups.set(parentCode, { estateName: reportingGroup.label, count: 1,
+          memberCodes: reportingGroup.estateCodes, kind: 'group' })
+      }
     }
     const planMaps = {
       netSales: sourceRkap?.matrixEstatePlans?.netSales?.get(commodity)
@@ -2166,13 +2177,44 @@ export function buildJulyProfitabilityMatrix(
           ?.records.filter((record) => record.estateCode === code) ?? []
         if (matches.length > 1) return null
         const ledgerValue = matches.length === 1 ? valid(matches[0]?.[metric]) : null
-        if (ledgerValue !== null || metric !== 'operatingProfit' || matches.length !== 1) return ledgerValue
-        // The live REAL SD estate blocks leave the operating subtotal label
-        // blank. The matching commodity detail tab has the reported account
-        // at the same YTD cutoff; use that account, never a fabricated bridge.
+        if (ledgerValue !== null) return ledgerValue
         const detailMatches = detail?.records.filter((record) => record.estateCode === code) ?? []
-        return detailMatches.length === 1
-          ? valid(detailMatches[0]?.cumulative[month]?.operatingProfit.real) : null
+        if (metric === 'operatingProfit' && (matches.length === 1 || hasGrossCutoffs)) {
+          // The live REAL SD estate blocks leave the operating subtotal label
+          // blank. The matching commodity detail tab has the reported account
+          // at the same YTD cutoff; use that account, never a fabricated bridge.
+          return detailMatches.length === 1
+            ? valid(detailMatches[0]?.cumulative[month]?.operatingProfit.real) : null
+        }
+        if (!hasGrossCutoffs) return null
+        if (metric === 'grossProfit') {
+          const grossMatches = scoped.evaGrossProfitCutoffs?.find((item) => item.commodity === commodity && item.month === month)
+            ?.records.filter((record) => record.estateCode === code) ?? []
+          const grossValue = grossMatches.length === 1 ? valid(grossMatches[0]?.grossProfit) : null
+          if (grossValue !== null) return grossValue
+          const detailCutoffMatches = scoped.evaDetailProfitCutoffs?.find((item) => item.commodity === commodity && item.month === month)
+            ?.records.filter((record) => record.estateCode === code) ?? []
+          return detailCutoffMatches.length === 1 ? valid(detailCutoffMatches[0]?.grossProfit) : null
+        }
+        if (metric === 'netSales') {
+          return detailMatches.length === 1 ? valid(detailMatches[0]?.cumulative[month]?.netSales.real) : null
+        }
+        if (metric === 'hpp') {
+          const cogs = detailMatches.length === 1 ? valid(detailMatches[0]?.waterfallAccounts?.[month]?.cogs?.real) : null
+          return cogs === null ? null : Math.abs(cogs)
+        }
+        if (metric === 'profitBeforeTax') {
+          const pbtMatches = scoped.evaGrossProfitCutoffs?.find((item) => item.commodity === commodity && item.month === month)
+            ?.records.filter((record) => record.estateCode === code) ?? []
+          const pbtValue = pbtMatches.length === 1 ? valid(pbtMatches[0]?.profitBeforeTax) : null
+          if (pbtValue !== null) return pbtValue
+          const detailCutoffMatches = scoped.evaDetailProfitCutoffs?.find((item) => item.commodity === commodity && item.month === month)
+            ?.records.filter((record) => record.estateCode === code) ?? []
+          const detailCutoffValue = detailCutoffMatches.length === 1 ? valid(detailCutoffMatches[0]?.profitBeforeTax) : null
+          if (detailCutoffValue !== null) return detailCutoffValue
+          return detailMatches.length === 1 ? valid(detailMatches[0]?.cumulative[month]?.profitBeforeTax.real) : null
+        }
+        return null
       }
       const sourceMetric = (month: number, metric: 'netSales' | 'hpp' | 'grossProfit' | 'operatingProfit' | 'profitBeforeTax') => {
         if (group.count !== 1) return { value: null, complete: false, observed: 0 }
@@ -2300,9 +2342,22 @@ export function buildJulyProfitabilityMatrix(
       const detailOperatingUsed = group.memberCodes.some((code) => {
         const ledger = scoped.evaRealSdCutoffs?.find((item) => item.commodity === commodity && item.month === 7)
           ?.records.find((record) => record.estateCode === code)
-        return ledger !== undefined && ledger.operatingProfit == null && detail?.records.some((record) =>
+        return (ledger === undefined || ledger.operatingProfit == null) && detail?.records.some((record) =>
           record.estateCode === code && record.cumulative[7]?.operatingProfit.real != null)
       })
+      const detailGrossUsed = hasGrossCutoffs && group.memberCodes.some((code) => {
+        const ledger = scoped.evaRealSdCutoffs?.find((item) => item.commodity === commodity && item.month === 7)
+          ?.records.find((record) => record.estateCode === code)
+        return (ledger === undefined || ledger.grossProfit == null) && sourceRecordValue(code, 7, 'grossProfit') !== null
+      })
+      const hasRealSdJuly = group.memberCodes.some((code) => {
+        const ledger = scoped.evaRealSdCutoffs?.find((item) => item.commodity === commodity && item.month === 7)
+          ?.records.find((record) => record.estateCode === code)
+        return ledger !== undefined && (ledger.netSales != null || ledger.hpp != null || ledger.grossProfit != null || ledger.operatingProfit != null || ledger.profitBeforeTax != null)
+      })
+      const realSource = detailOperatingUsed || detailGrossUsed
+        ? (hasRealSdJuly ? 'REAL SD + EVA_DETAIL' : 'EVA_DETAIL')
+        : 'REAL SD'
       const missingJulyAccounts = ([
         ['netSales', 'Penjualan Bersih'], ['hpp', 'HPP'],
         ['grossProfit', 'Laba Kotor'], ['operatingProfit', 'Laba Operasional'],
@@ -2312,6 +2367,8 @@ export function buildJulyProfitabilityMatrix(
         ...(group.kind === 'group' ? [`RKAP kelompok ${group.estateName}; anggota REAL SD: ${group.memberCodes.join(', ')}.`] : []),
         ...(detailOperatingUsed
           ? ['Laba Operasional REAL berasal dari akun LABA OPERASI tab detail komoditas pada cut-off yang sama.'] : []),
+        ...(detailGrossUsed
+          ? ['Laba Kotor REAL berasal dari tab detail komoditas karena blok REAL SD belum lengkap.'] : []),
         ...(grossReconciliation === 'mismatch' ? ['Penjualan Bersih − HPP belum cocok dengan Laba Kotor sumber.'] : []),
         ...(coverage === 'partial' ? [`Akun Juli tanpa observasi lengkap: ${missingJulyAccounts.join(', ')}. Angka akun lain tetap ditampilkan.`] : []),
       ]
@@ -2319,7 +2376,7 @@ export function buildJulyProfitabilityMatrix(
       rows.push({ id: `estate-${commodity}-${estateCode}`, label: `${estateName} · ${commodityName}`,
         kind: 'estate', commodity, estateCode, estateName, commodityName,
         reportingEntity: { kind: group.kind, sourceEstateCodes: group.memberCodes, label: estateName,
-          realSource: detailOperatingUsed ? 'REAL SD + EVA_DETAIL' : 'REAL SD',
+          realSource,
           rkapSource: 'RKAP', coverage, grossReconciliation, notes },
         netSales: sales, hpp, grossProfit: gross, operatingProfit: operating, netOperatingAdjustmentReal,
         profitBeforeTax: pbt, marginReal: calculateRatioPercent(pbt.real, sales.real),
