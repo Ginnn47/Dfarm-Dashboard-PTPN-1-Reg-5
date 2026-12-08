@@ -91,6 +91,7 @@ export interface RainfallAlertItem {
   estateCode: string
   estateName: string
   year: number
+  dateIso?: string
   title: string
   detail: string
   metricValue: number
@@ -181,6 +182,7 @@ export interface RainfallDashboardPayload {
     climateType: RainfallSchmidtFergusonType
     climateLabel: string
   }
+  climateMonthlyDistribution: RainfallClimateMonthlyDistribution
   climateDailyBmkg: {
     totalValidDays: number
     categories: Array<{
@@ -193,6 +195,23 @@ export interface RainfallDashboardPayload {
   quadrantEstates: RainfallEstateSummary[]
   estateSummaries: RainfallEstateSummary[]
   dailyBuckets: Record<string, RainfallDailyMonthBucket>
+}
+
+export interface RainfallClimateDistributionBucket {
+  year?: number
+  month?: number
+  basah: number
+  lembap: number
+  kering: number
+  totalObserved: number
+  basahPercent: number
+  lembapPercent: number
+  keringPercent: number
+}
+
+export interface RainfallClimateMonthlyDistribution {
+  byYear: RainfallClimateDistributionBucket[]
+  byMonth: RainfallClimateDistributionBucket[]
 }
 
 export interface RainfallDashboardMeta {

@@ -85,7 +85,12 @@ function detectMasterDayColumns(row: LeadMeasureSheetCell[]): Array<{ colIdx: nu
 }
 
 function masterMetricFromHeader(row: LeadMeasureSheetCell[]): LeadMeasureMetricCode | null {
-  const text = row.map((value) => String(value ?? '').trim().toUpperCase()).filter(Boolean).join(' ')
+  // Real Master Prod sheets place target column headers (including "Per Tapper")
+  // in columns C..F and the actual section title in column G (Jan26) or I (Feb26+).
+  const sectionCells = row.slice(6).some((value) => String(value ?? '').trim() !== '')
+    ? row.slice(6)
+    : row.slice(2)
+  const text = sectionCells.map((value) => String(value ?? '').trim().toUpperCase()).filter(Boolean).join(' ')
   if (text.includes('% PRODUKSI')) return 'production_achievement_pct'
   if (text.includes('% HKO SADAP')) return 'tapping_day_achievement_pct'
   if (text.includes('PER TAPPER')) return 'productivity_per_tapper'
@@ -94,21 +99,25 @@ function masterMetricFromHeader(row: LeadMeasureSheetCell[]): LeadMeasureMetricC
 }
 
 function detectMasterProdSections(rows: LeadMeasureSheetCell[][]): MasterProdSection[] {
-  const headerRows: Array<{ headerRow: number; metricCode: LeadMeasureMetricCode; dayColumns: Array<{ colIdx: number; day: number }> }> = []
-
+  const allSectionStarts: number[] = []
   rows.forEach((row, rowIndex) => {
-    if (String(row?.[1] ?? '').trim().toUpperCase() !== 'KEBUN') return
-    const metricCode = masterMetricFromHeader(row)
-    if (!metricCode) return
-    const dayColumns = detectMasterDayColumns(rows[rowIndex + 1] || [])
-    if (dayColumns.length === 0) return
-    headerRows.push({ headerRow: rowIndex, metricCode, dayColumns })
+    if (String(row?.[1] ?? '').trim().toUpperCase() === 'KEBUN') {
+      allSectionStarts.push(rowIndex)
+    }
   })
 
-  return headerRows.map((section, index) => ({
-    ...section,
-    endRow: headerRows[index + 1]?.headerRow ?? rows.length,
-  }))
+  const sections: MasterProdSection[] = []
+  for (let i = 0; i < allSectionStarts.length; i++) {
+    const headerRow = allSectionStarts[i]!
+    const endRow = allSectionStarts[i + 1] ?? rows.length
+    const metricCode = masterMetricFromHeader(rows[headerRow] || [])
+    if (!metricCode) continue
+    const dayColumns = detectMasterDayColumns(rows[headerRow + 1] || [])
+    if (dayColumns.length === 0) continue
+    sections.push({ headerRow, endRow, metricCode, dayColumns })
+  }
+
+  return sections
 }
 
 function masterEstateForRow(row: LeadMeasureSheetCell[], estates: LeadMeasureEstate[]): LeadMeasureEstate | null {
@@ -501,6 +510,50 @@ export function mapLeadMeasureSheets(
       curMonthInfo.hasDailyObservations = true
       curMonthInfo.dailyCount = sheetDays.size
       availableMonthsMap.set(sheetMonthIdx, curMonthInfo)
+
+      // Derive running monthly averages from daily observations when the evaluation
+      // sheet has not yet published a dedicated Rata" column (e.g. current month).
+      if (!monthlySources.has(sheetMonthIdx)) {
+        const monthPrefix = `${reportingYear}-${String(sheetMonthIdx).padStart(2, '0')}-`
+        const grouped = new Map<string, { estateId: string; estateName: string; metricCode: LeadMeasureMetricCode; unit: string; sum: number; count: number }>()
+
+        for (const obs of observations) {
+          if (obs.periodType !== 'daily' || !obs.periodKey.startsWith(monthPrefix) || obs.value == null) continue
+          const key = `${obs.estateId}|${obs.metricCode}`
+          const entry = grouped.get(key) || {
+            estateId: obs.estateId,
+            estateName: obs.estateName,
+            metricCode: obs.metricCode,
+            unit: obs.unit,
+            sum: 0,
+            count: 0,
+          }
+          entry.sum += obs.value
+          entry.count += 1
+          grouped.set(key, entry)
+        }
+
+        for (const entry of grouped.values()) {
+          const avg = Math.round((entry.sum / entry.count) * 100) / 100
+          observations.push({
+            id: `${entry.estateId}-${entry.metricCode}-${reportingYear}-${String(sheetMonthIdx).padStart(2, '0')}-monthly`,
+            estateId: entry.estateId,
+            estateName: entry.estateName,
+            reportingYear,
+            metricCode: entry.metricCode,
+            periodType: 'monthly',
+            periodKey: `${reportingYear}-${String(sheetMonthIdx).padStart(2, '0')}`,
+            periodIndex: sheetMonthIdx,
+            periodLabel: mName,
+            value: avg,
+            unit: entry.unit,
+            measurementBasis: 'working_day',
+            sourceSheet: masterInput.sheetName,
+            sourceReference: `AVG(${entry.count}d)`,
+            dataStatus: 'valid',
+          })
+        }
+      }
     }
   }
 

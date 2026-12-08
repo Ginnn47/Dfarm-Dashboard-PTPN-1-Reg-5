@@ -246,6 +246,18 @@ const option = computed(() => {
       nameTextStyle: { color: '#64748b', fontSize: 10 },
       axisLabel: { color: '#64748b', fontSize: 10, formatter: (value: number) => (value / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 1 }) },
       splitLine: { lineStyle: { color: '#edf0f4' } } },
+    media: [{
+      query: { maxWidth: 600 },
+      option: {
+        grid: { left: 38, right: 10, top: 36, bottom: 100 },
+        xAxis: { axisLabel: { rotate: 58, fontSize: 9, hideOverlap: true } },
+      },
+    }, {
+      option: {
+        grid: { left: 56, right: 16, top: 52, bottom: 92 },
+        xAxis: { axisLabel: { rotate: 0, fontSize: 10, hideOverlap: false } },
+      },
+    }],
     series: [{
       id: 'pnl-waterfall-ebitda-zone', type: 'custom', coordinateSystem: 'cartesian2d',
       silent: true, tooltip: { show: false }, z: -1,
@@ -328,19 +340,20 @@ const option = computed(() => {
           },
           style: { stroke: '#cbd5e1', lineWidth: 1, lineDash: [4, 4], opacity: 0.9 } } : null
         const finalAccent = item.value !== null && item.value < 0 ? '#AC1F2B' : '#166534'
-        const finalTitle = item.step.id === 'ebitda' ? { type: 'text', name: 'final-title', silent: true,
+        const showFinalAnnotation = item.step.id === 'ebitda' && width >= 36
+        const finalTitle = showFinalAnnotation ? { type: 'text', name: 'final-title', silent: true,
           transition: ['style'],
           enterFrom: { style: { opacity: 0 } },
           style: { x: start[0], y: _params.coordSys.y + 53, text: 'EBITDA', opacity: 1,
             fill: finalAccent, font: '600 12px sans-serif', align: 'center', verticalAlign: 'middle' } } : null
-        const finalValue = item.step.id === 'ebitda' ? { type: 'text', name: 'final-value', silent: true,
+        const finalValue = showFinalAnnotation ? { type: 'text', name: 'final-value', silent: true,
           transition: ['style'],
           enterFrom: { style: { opacity: 0 } },
           style: { x: start[0], y: _params.coordSys.y + 78, text: finalAmount(item.value), opacity: 1,
             fill: item.value === null ? '#64748b' : item.value < 0 ? '#AC1F2B' : '#14532d',
             font: item.value === null ? '600 10px sans-serif' : '700 13px sans-serif',
             align: 'center', verticalAlign: 'middle' } } : null
-        const finalDivider = item.step.id === 'ebitda' ? { type: 'line', name: 'final-divider', silent: true,
+        const finalDivider = showFinalAnnotation ? { type: 'line', name: 'final-divider', silent: true,
           transition: ['shape', 'style'],
           enterFrom: { shape: { x1: start[0], x2: start[0] }, style: { opacity: 0 } },
           shape: { x1: start[0] - 24, y1: _params.coordSys.y + 97,
@@ -380,8 +393,8 @@ const option = computed(() => {
         <span class="flex items-center gap-2"><i class="size-2.5 rounded-full bg-[#166534]" />Hasil akhir (EBITDA)</span>
         <span class="flex items-center gap-2"><i class="size-2.5 rounded-full border border-dashed border-slate-700 bg-[#64748b]" />Rincian non-kas</span>
       </div>
-      <div v-if="hasData" class="mt-2 overflow-x-auto">
-        <div class="h-[430px] min-w-[840px] sm:h-[460px]"><VChart :option="option" :update-options="{ notMerge: false }" autoresize class="h-full w-full" @mouseover="selectStage($event)" @click="selectStage($event)" /></div>
+      <div v-if="hasData" class="mt-2 min-w-0">
+        <div class="h-[350px] w-full sm:h-[460px]"><VChart :option="option" :update-options="{ notMerge: false }" autoresize class="h-full w-full" @mouseover="selectStage($event)" @click="selectStage($event)" /></div>
       </div>
       <div v-else class="mt-6 rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-600">Nilai EVA {{ basis.toUpperCase() }} untuk tahap waterfall belum tersedia pada cakupan ini.</div>
       <p v-if="hasData && (!hasBridge || hasPartialFlow)" class="mt-2 text-[11px] text-slate-500">Sebagian akun bersifat parsial/fallback; batang beban tetap mengikuti alur saldo teramati tanpa garis rekonsiliasi penuh. Penyusutan &amp; Amortisasi ditampilkan terpisah sebagai rincian non-kas (add-back EBITDA).</p>

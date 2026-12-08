@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useElementSize } from '@vueuse/core'
+import { format } from 'echarts/core'
 import VChart from 'vue-echarts'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import {
@@ -18,24 +20,21 @@ import {
   RainIcon,
   Sun01Icon,
 } from '@hugeicons/core-free-icons'
-import type { RainfallEstateSummary } from '../../../../shared/api/rainfall'
+import type { RainfallEstateOverview } from '../../../../shared/rainfall/calculator'
 import {
   classifyRainfallQuadrant,
-  computeQuadrantBubbleSize,
   computeQuadrantThresholds,
-  formatDateIndoShort,
   formatRainfallInt,
   formatRainfallNumber,
   formatRainfallShortRangeBadge,
-  getBmkgVisualMeta,
-  getQuadrantBmkgColor,
-  QUADRANT_INTENSITY_TIERS,
+  QUADRANT_BUBBLE_PALETTE,
   RAINFALL_QUADRANT_DEFS,
 } from '~/utils/rainfallPresentation'
+import { formatRainfallQuadrantTooltip } from '~/utils/rainfallQuadrantTooltip'
 
 const props = withDefaults(
   defineProps<{
-    quadrantEstates: RainfallEstateSummary[]
+    quadrantEstates: RainfallEstateOverview[]
     selectedEstate: string
     selectedYear?: 'ALL' | number
     bulanAwal?: number
@@ -52,48 +51,79 @@ const activeEstates = computed(() =>
   props.quadrantEstates.filter((e) => e.totalRainfallMm > 0),
 )
 
+const intensityRange = computed(() => {
+  const values = activeEstates.value.map((estate) => estate.intensityMmPerDay)
+    .filter((value): value is number => value !== null && Number.isFinite(value))
+  return values.length
+    ? { min: Math.min(...values), max: Math.max(...values) }
+    : { min: 0, max: 1 }
+})
+
+const intensityTiers = computed(() => QUADRANT_BUBBLE_PALETTE.map((color, index) => {
+  const { min, max } = intensityRange.value
+  const low = min + (max - min) * index / 5
+  const high = min + (max - min) * (index + 1) / 5
+  return { key: index, color, label: `Tingkat ${index + 1}`, rangeLabel: `${formatRainfallNumber(low, 1)}–${formatRainfallNumber(high, 1)}`, needsDarkBorder: index === 1 }
+}))
+
+function intensityLevel(value: number | null): number {
+  if (value === null) return 0
+  const { min, max } = intensityRange.value
+  return max <= min ? 2 : Math.min(4, Math.floor((value - min) / (max - min) * 5))
+}
+
+function intensityColor(value: number | null): string {
+  return QUADRANT_BUBBLE_PALETTE[intensityLevel(value)]!
+}
+
+function intensityBubbleSize(value: number | null): number {
+  return 15 + intensityLevel(value) * 5
+}
+
 const thresholds = computed(() => computeQuadrantThresholds(activeEstates.value))
 
 const isSingleEstateFocus = computed(() => props.selectedEstate !== 'ALL')
 
-// Nama kebun pada titik hanya muncul saat titik diklik (pin toggle) atau saat di-hover (via tooltip/emphasis)
-const pinnedKey = ref<string | null>(null)
+const inspectedEstateCode = ref<string | null>(null)
 const showGuide = ref(false)
 const guideContainerRef = ref<HTMLElement | null>(null)
+const chartContainer = ref<HTMLElement | null>(null)
+const chartRef = ref<InstanceType<typeof VChart> | null>(null)
+const { width: chartWidth } = useElementSize(chartContainer)
 
-const quadrantLegendSwatches = [
-  {
-    id: 'hujan_ekstrem_singkat' as const,
-    name: RAINFALL_QUADRANT_DEFS.hujan_ekstrem_singkat.name,
-    shortRule: 'CH tinggi, HH rendah',
+const quadrantLabels = {
+  hujan_ekstrem_singkat: {
+    name: 'Hujan Ekstrem Terkonsentrasi',
+    compactName: 'Hujan Ekstrem\nTerkonsentrasi',
+    shortRule: 'CH Tinggi, HH Rendah',
     swatchBg: 'bg-rose-100 border-rose-200/80',
   },
-  {
-    id: 'kering_defisit' as const,
-    name: RAINFALL_QUADRANT_DEFS.kering_defisit.name,
-    shortRule: 'CH rendah, HH rendah',
-    swatchBg: 'bg-amber-100 border-amber-200/80',
-  },
-  {
-    id: 'hujan_merata' as const,
-    name: RAINFALL_QUADRANT_DEFS.hujan_merata.name,
-    shortRule: 'CH rendah, HH tinggi',
-    swatchBg: 'bg-emerald-100 border-emerald-200/80',
-  },
-  {
-    id: 'basah_intensif' as const,
-    name: RAINFALL_QUADRANT_DEFS.basah_intensif.name,
-    shortRule: 'CH tinggi, HH tinggi',
+  basah_intensif: {
+    name: 'Periode Basah Intensif',
+    compactName: 'Periode Basah\nIntensif',
+    shortRule: 'CH Tinggi, HH Tinggi',
     swatchBg: 'bg-sky-100 border-sky-200/80',
   },
-] as const
+  kering_defisit: {
+    name: 'Potensi Kekeringan',
+    compactName: 'Potensi\nKekeringan',
+    shortRule: 'CH Rendah, HH Rendah',
+    swatchBg: 'bg-amber-100 border-amber-200/80',
+  },
+  hujan_merata: {
+    name: 'Hujan Ringan Berulang',
+    compactName: 'Hujan Ringan\nBerulang',
+    shortRule: 'CH Rendah, HH Tinggi',
+    swatchBg: 'bg-emerald-100 border-emerald-200/80',
+  },
+}
 
 const quadrantGuideCards = computed(() => {
   const chTh = formatRainfallInt(thresholds.value.yThreshold)
   const hhTh = formatRainfallInt(thresholds.value.xThreshold)
   return [
     {
-      name: RAINFALL_QUADRANT_DEFS.hujan_ekstrem_singkat.name,
+      name: quadrantLabels.hujan_ekstrem_singkat.name,
       rule: `CH tinggi (≥ ${chTh} mm) · HH rendah (< ${hhTh} hari)`,
       desc: 'Volume hujan besar, namun turun dalam hari hujan yang relatif singkat.',
       cardClass: 'bg-rose-50/90 border-rose-200/70',
@@ -102,7 +132,7 @@ const quadrantGuideCards = computed(() => {
       icon: FlashIcon,
     },
     {
-      name: RAINFALL_QUADRANT_DEFS.basah_intensif.name,
+      name: quadrantLabels.basah_intensif.name,
       rule: `CH tinggi (≥ ${chTh} mm) · HH tinggi (≥ ${hhTh} hari)`,
       desc: 'Curah hujan tinggi dan sering terjadi sepanjang periode analisis.',
       cardClass: 'bg-sky-50/90 border-sky-200/70',
@@ -111,7 +141,7 @@ const quadrantGuideCards = computed(() => {
       icon: CloudAngledRainIcon,
     },
     {
-      name: RAINFALL_QUADRANT_DEFS.kering_defisit.name,
+      name: quadrantLabels.kering_defisit.name,
       rule: `CH rendah (< ${chTh} mm) · HH rendah (< ${hhTh} hari)`,
       desc: 'Total volume dan frekuensi hujan rendah (potensi defisit air atau data parsial).',
       cardClass: 'bg-amber-50/90 border-amber-200/70',
@@ -120,7 +150,7 @@ const quadrantGuideCards = computed(() => {
       icon: Sun01Icon,
     },
     {
-      name: RAINFALL_QUADRANT_DEFS.hujan_merata.name,
+      name: quadrantLabels.hujan_merata.name,
       rule: `CH rendah (< ${chTh} mm) · HH tinggi (≥ ${hhTh} hari)`,
       desc: 'Hujan sering terjadi, tetapi total volumenya moderat dan merata.',
       cardClass: 'bg-emerald-50/90 border-emerald-200/70',
@@ -133,7 +163,7 @@ const quadrantGuideCards = computed(() => {
 
 const readingExample = computed(() => {
   const sample = [...activeEstates.value].sort(
-    (a, b) => (b.maxDailyMm - a.maxDailyMm) || (b.totalRainfallMm - a.totalRainfallMm),
+    (a, b) => (b.intensityMmPerDay ?? 0) - (a.intensityMmPerDay ?? 0),
   )[0]
   if (!sample) return null
 
@@ -143,14 +173,14 @@ const readingExample = computed(() => {
     thresholds.value.xThreshold,
     thresholds.value.yThreshold,
   )
-  const bmkg = getBmkgVisualMeta(sample.maxDailyBmkg)
-  const bubbleColor = getQuadrantBmkgColor(sample.maxDailyBmkg)
+  const intensityLevelLabel = `Tingkat ${intensityLevel(sample.intensityMmPerDay) + 1}`
+  const bubbleColor = intensityColor(sample.intensityMmPerDay)
 
   let takeaway = 'terdistribusi relatif seimbang.'
   if (quad.id === 'basah_intensif') {
     takeaway = 'sangat tinggi dan sering, sehingga perlu menjaga kelancaran drainase kebun.'
   } else if (quad.id === 'hujan_ekstrem_singkat') {
-    takeaway = 'didominasi lonjakan hujan deras singkat yang berisiko genangan atau banjir kilat.'
+    takeaway = 'memiliki volume tinggi dalam hari hujan relatif sedikit; kejadian ekstrem harian perlu dicek terpisah.'
   } else if (quad.id === 'kering_defisit') {
     takeaway = 'relatif rendah sehingga perlu dipantau potensi defisit air atau kelengkapan datanya.'
   }
@@ -159,9 +189,9 @@ const readingExample = computed(() => {
     estateName: sample.estateName,
     chText: formatRainfallInt(sample.totalRainfallMm),
     hhText: formatRainfallInt(sample.totalRainyDays),
-    peakText: formatRainfallNumber(sample.maxDailyMm, 1),
-    quadrantName: quad.name,
-    bmkgLabel: bmkg?.shortLabel ?? 'Sedang',
+    peakText: formatRainfallNumber(sample.intensityMmPerDay ?? 0, 1),
+    quadrantName: quadrantLabels[quad.id].name,
+    intensityLevelLabel,
     bubbleColor,
     takeaway,
   }
@@ -181,27 +211,128 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleDocKeyDown)
 })
 
-watch(
-  () => [props.selectedEstate, props.selectedYear, props.bulanAwal, props.bulanAkhir],
-  () => {
-    pinnedKey.value = null
-  },
-)
+const zoomIds = ['rainfall-quadrant-x', 'rainfall-quadrant-y'] as const
+const estateFocusSpan = 50
+const pinchDistanceStep = 0.15
+const trackpadPinchInterval = 100
+let pinchDistance: number | null = null
+let pinchGesture = false
+let lastTrackpadPinchAt = -Infinity
+const insideZoom = {
+  type: 'inside',
+  filterMode: 'none',
+  zoomOnMouseWheel: true,
+  moveOnMouseMove: true,
+  moveOnMouseWheel: false,
+  preventDefaultMouseMove: false,
+  throttle: 0,
+} as const
 
-function handlePointClick(params: any) {
-  const estate: RainfallEstateSummary | undefined = params?.data?.estate
-  if (!estate) {
-    pinnedKey.value = null
-    return
-  }
-  const key = `${estate.estateCode}|${estate.year}`
-  pinnedKey.value = pinnedKey.value === key ? null : key
+const inspectedEstateHtml = computed(() => {
+  const estate = activeEstates.value.find((item) => item.estateCode === inspectedEstateCode.value)
+  if (!estate) return ''
+  const { xThreshold, yThreshold } = thresholds.value
+  const quadrant = classifyRainfallQuadrant(estate.totalRainfallMm, estate.totalRainyDays, xThreshold, yThreshold)
+  const { name, shortRule } = quadrantLabels[quadrant.id]
+  return formatRainfallQuadrantTooltip(estate, `${name} · ${shortRule}`, quadrant.badgeColor)
+})
+
+function hideHoverLabel() {
+  chartRef.value?.dispatchAction({ type: 'hideTip' })
 }
 
-function handleZrClick(event: any) {
-  if (!event?.target) {
-    pinnedKey.value = null
+function setZoom(windows: ReadonlyArray<{ start: number; end: number }>) {
+  hideHoverLabel()
+  chartRef.value?.dispatchAction({
+    type: 'dataZoom',
+    batch: windows.map((window, index) => ({ dataZoomId: zoomIds[index], ...window })),
+  })
+}
+
+function resetZoom() {
+  setZoom(zoomIds.map(() => ({ start: 0, end: 100 })))
+}
+
+function focusEstate(estate: RainfallEstateOverview) {
+  const currentZoom = chartRef.value?.getOption()?.dataZoom as Array<{
+    id: string
+    start: number
+    end: number
+  }> | undefined
+  const { xMax, yMax } = axisBounds.value
+  const centers = [estate.totalRainyDays / xMax, estate.totalRainfallMm / yMax]
+  setZoom(centers.map((center, index) => {
+    const zoom = currentZoom?.find(({ id }) => id === zoomIds[index])
+    const span = zoom ? Math.min(estateFocusSpan, zoom.end - zoom.start) : estateFocusSpan
+    const start = Math.max(0, Math.min(100 - span, center * 100 - span / 2))
+    return { start, end: start + span }
+  }))
+}
+
+function isOnPlot(clientX: number, clientY: number) {
+  const rect = chartContainer.value?.getBoundingClientRect()
+  return rect && chartRef.value?.containPixel({ gridIndex: 0 }, [clientX - rect.left, clientY - rect.top])
+}
+
+function touchDistance(a: Touch, b: Touch) {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+}
+
+function handleTouchStart(event: TouchEvent) {
+  const [a, b] = Array.from(event.touches)
+  pinchGesture = Boolean(b)
+  pinchDistance = a && b && isOnPlot((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
+    ? touchDistance(a, b)
+    : null
+}
+
+function handleTouchMove(event: TouchEvent) {
+  const [a, b] = Array.from(event.touches)
+  if (!a || !b || !pinchDistance) return
+  if (event.cancelable) event.preventDefault()
+  const distance = touchDistance(a, b)
+  // ECharts applies a fixed zoom step per pinch event. Let small finger movements accumulate first.
+  if (Math.abs(distance / pinchDistance - 1) < pinchDistanceStep) {
+    event.stopPropagation()
+    return
   }
+  pinchDistance = distance
+}
+
+function endPinch() {
+  pinchDistance = null
+}
+
+function handleTrackpadPinch(event: WheelEvent) {
+  if (!event.ctrlKey || !isOnPlot(event.clientX, event.clientY)) return
+  if (event.timeStamp - lastTrackpadPinchAt < trackpadPinchInterval) {
+    if (event.cancelable) event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  lastTrackpadPinchAt = event.timeStamp
+}
+
+watch(
+  () => [props.selectedEstate, props.selectedYear, props.bulanAwal, props.bulanAkhir, props.quadrantEstates],
+  () => {
+    inspectedEstateCode.value = null
+    resetZoom()
+  },
+  { flush: 'post' },
+)
+
+function handlePointClick(params: { data?: unknown; event?: { event?: { type?: string } } }) {
+  if (pinchGesture && params.event?.event?.type === 'touchend') return
+  const estate = (params.data as { estate?: RainfallEstateOverview } | undefined)?.estate
+  if (!estate) return
+  inspectedEstateCode.value = estate.estateCode
+  focusEstate(estate)
+}
+
+function closeInspector() {
+  inspectedEstateCode.value = null
+  chartContainer.value?.focus({ preventScroll: true })
 }
 
 const periodBadgeText = computed(() =>
@@ -212,7 +343,7 @@ const boundaryScopeLabel = computed(() =>
   props.selectedYear === 'ALL' ? 'Analisis Semua Tahun' : `Analisis Tahun ${props.selectedYear}`,
 )
 
-const chartOption = computed(() => {
+const axisBounds = computed(() => {
   const list = activeEstates.value
   const { xThreshold, yThreshold } = thresholds.value
 
@@ -224,14 +355,43 @@ const chartOption = computed(() => {
 
   const yStep = maxYVal > 3500 ? 500 : maxYVal > 1500 ? 500 : 250
   const yMax = Math.ceil((maxYVal * 1.16) / yStep) * yStep
+  return { xMax, yMax }
+})
 
-  const resolveLabelPosition = (estate: RainfallEstateSummary) => {
-    if (estate.totalRainfallMm > yMax * 0.84) {
-      return estate.totalRainyDays > xMax * 0.65 ? 'left' : 'right'
-    }
-    if (estate.totalRainyDays > xMax * 0.82) return 'left'
-    if (estate.totalRainyDays < xMax * 0.14) return 'right'
-    return 'top'
+const chartOption = computed(() => {
+  const list = activeEstates.value
+  const { xThreshold, yThreshold } = thresholds.value
+  const { xMax, yMax } = axisBounds.value
+  const compactLabels = chartWidth.value > 0 && chartWidth.value < 410
+
+  function quadrantArea(
+    id: keyof typeof quadrantLabels,
+    position: 'insideTopLeft' | 'insideTopRight' | 'insideBottomLeft' | 'insideBottomRight',
+    from: [number, number],
+    to: [number, number],
+  ) {
+    const colors = RAINFALL_QUADRANT_DEFS[id]
+    const { name, compactName } = quadrantLabels[id]
+    return [
+      {
+        coord: from,
+        itemStyle: { color: colors.areaColor },
+        label: {
+          show: true,
+          position,
+          distance: 5,
+          formatter: compactLabels ? compactName : name,
+          color: '#ffffff',
+          fontSize: 10.5,
+          fontWeight: 700,
+          lineHeight: 13,
+          backgroundColor: colors.badgeColor,
+          borderRadius: 7,
+          padding: [4, 9],
+        },
+      },
+      { coord: to },
+    ]
   }
 
   const backgroundEstates = isSingleEstateFocus.value
@@ -243,49 +403,26 @@ const chartOption = computed(() => {
     : []
 
   const seriesData = backgroundEstates.map((estate) => {
-    const rowKey = `${estate.estateCode}|${estate.year}`
-    const isPinned = pinnedKey.value === rowKey
-    const color = getQuadrantBmkgColor(estate.maxDailyBmkg)
-    const size = computeQuadrantBubbleSize(estate.maxDailyMm)
-    const labelPos = resolveLabelPosition(estate)
-    const calloutText =
-      props.selectedYear === 'ALL'
-        ? `${estate.estateName} (${estate.year})`
-        : estate.estateName
+    const isInspected = inspectedEstateCode.value === estate.estateCode
+    const color = intensityColor(estate.intensityMmPerDay)
+    const size = intensityBubbleSize(estate.intensityMmPerDay)
 
     return {
-      value: [estate.totalRainyDays, Number(estate.totalRainfallMm.toFixed(1)), estate.maxDailyMm],
+      value: [estate.totalRainyDays, estate.totalRainfallMm, estate.intensityMmPerDay ?? 0],
       estate,
-      symbolSize: isPinned ? Math.max(size + 5, 22) : size,
+      symbolSize: isInspected ? Math.max(size + 5, 22) : size,
       itemStyle: {
         color,
-        opacity: isSingleEstateFocus.value ? 0.14 : 0.96,
-        borderColor: isPinned ? '#059669' : '#ffffff',
-        borderWidth: isPinned ? 3.5 : 2.5,
-        shadowBlur: isSingleEstateFocus.value ? 0 : isPinned ? 14 : 8,
-        shadowColor: isPinned
+        opacity: isSingleEstateFocus.value && !isInspected ? 0.14 : 0.96,
+        borderColor: isInspected ? '#059669' : '#ffffff',
+        borderWidth: isInspected ? 3.5 : 2.5,
+        shadowBlur: isInspected ? 14 : isSingleEstateFocus.value ? 0 : 8,
+        shadowColor: isInspected
           ? 'rgba(5, 150, 105, 0.45)'
           : color === '#fff3b0'
             ? 'rgba(15, 23, 42, 0.28)'
             : 'rgba(15, 23, 42, 0.20)',
         shadowOffsetY: isSingleEstateFocus.value ? 0 : 2,
-      },
-      label: {
-        show: isPinned,
-        position: labelPos,
-        distance: 10,
-        formatter: calloutText,
-        color: '#0f172a',
-        fontSize: 11,
-        fontWeight: 700,
-        backgroundColor: '#ffffff',
-        borderColor: '#10b981',
-        borderWidth: 1.5,
-        borderRadius: 8,
-        padding: [4, 8],
-        shadowBlur: 10,
-        shadowColor: 'rgba(15, 23, 42, 0.16)',
-        shadowOffsetY: 2,
       },
       emphasis: {
         scale: 1.18,
@@ -295,31 +432,14 @@ const chartOption = computed(() => {
           shadowBlur: 14,
           shadowColor: 'rgba(15, 23, 42, 0.30)',
         },
-        label: {
-          show: true,
-          position: labelPos,
-          distance: 10,
-          formatter: calloutText,
-          color: '#0f172a',
-          fontSize: 11,
-          fontWeight: 700,
-          backgroundColor: '#ffffff',
-          borderColor: '#cbd5e1',
-          borderWidth: 1,
-          borderRadius: 8,
-          padding: [4, 8],
-          shadowBlur: 10,
-          shadowColor: 'rgba(15, 23, 42, 0.16)',
-          shadowOffsetY: 2,
-        },
       },
     }
   })
 
   const spotlightHaloData = selectedSpotlightEstates.map((estate) => {
-    const size = computeQuadrantBubbleSize(estate.maxDailyMm)
+    const size = intensityBubbleSize(estate.intensityMmPerDay)
     return {
-      value: [estate.totalRainyDays, Number(estate.totalRainfallMm.toFixed(1)), estate.maxDailyMm],
+      value: [estate.totalRainyDays, estate.totalRainfallMm, estate.intensityMmPerDay ?? 0],
       symbolSize: Math.max(size + 26, 48),
       itemStyle: {
         color: 'rgba(16, 185, 129, 0.22)',
@@ -331,43 +451,22 @@ const chartOption = computed(() => {
   })
 
   const spotlightSeriesData = selectedSpotlightEstates.map((estate) => {
-    const color = getQuadrantBmkgColor(estate.maxDailyBmkg)
-    const size = computeQuadrantBubbleSize(estate.maxDailyMm)
-    const labelPos = resolveLabelPosition(estate)
-    const calloutText =
-      props.selectedYear === 'ALL'
-        ? `${estate.estateName} (${estate.year})`
-        : estate.estateName
+    const isInspected = inspectedEstateCode.value === estate.estateCode
+    const color = intensityColor(estate.intensityMmPerDay)
+    const size = intensityBubbleSize(estate.intensityMmPerDay)
 
     return {
-      value: [estate.totalRainyDays, Number(estate.totalRainfallMm.toFixed(1)), estate.maxDailyMm],
+      value: [estate.totalRainyDays, estate.totalRainfallMm, estate.intensityMmPerDay ?? 0],
       estate,
       symbolSize: Math.max(size + 8, 26),
       itemStyle: {
         color,
         opacity: 1,
-        borderColor: '#ffffff',
+        borderColor: isInspected ? '#059669' : '#ffffff',
         borderWidth: 3.5,
         shadowBlur: 22,
         shadowColor: 'rgba(5, 150, 105, 0.70)',
         shadowOffsetY: 2,
-      },
-      label: {
-        show: true,
-        position: labelPos,
-        distance: 14,
-        formatter: calloutText,
-        color: '#ffffff',
-        fontSize: 11.5,
-        fontWeight: 800,
-        backgroundColor: '#047857',
-        borderColor: '#ffffff',
-        borderWidth: 2,
-        borderRadius: 999,
-        padding: [5, 11],
-        shadowBlur: 14,
-        shadowColor: 'rgba(6, 78, 59, 0.36)',
-        shadowOffsetY: 3,
       },
       emphasis: {
         scale: 1.15,
@@ -382,76 +481,42 @@ const chartOption = computed(() => {
 
   return {
     animationDuration: 550,
-    animationEasing: 'cubicOut',
+    animationDurationUpdate: 0,
+    animationEasing: 'cubicOut' as const,
     grid: {
-      left: 64,
-      right: 18,
-      top: 16,
-      bottom: 46,
-      containLabel: false,
+      left: 51,
+      right: 14,
+      top: 8,
+      bottom: 35,
     },
+    dataZoom: [
+      { ...insideZoom, id: zoomIds[0], xAxisIndex: 0 },
+      { ...insideZoom, id: zoomIds[1], yAxisIndex: 0 },
+    ],
     tooltip: {
       trigger: 'item',
-      appendToBody: true,
+      triggerOn: 'mousemove',
+      position: 'top',
       confine: true,
+      transitionDuration: 0,
+      hideDelay: 0,
       backgroundColor: '#ffffff',
-      borderColor: '#e2e8f0',
+      borderColor: '#cbd5e1',
       borderWidth: 1,
-      borderRadius: 14,
-      padding: [12, 15],
-      extraCssText:
-        'z-index: 9999; max-width: 275px; white-space: normal; box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);',
-      textStyle: { color: '#0f172a', fontSize: 12 },
-      formatter: (params: any) => {
-        const estate: RainfallEstateSummary | undefined = params?.data?.estate
-        if (!estate) return ''
-        const quad = classifyRainfallQuadrant(
-          estate.totalRainfallMm,
-          estate.totalRainyDays,
-          xThreshold,
-          yThreshold,
-        )
-        const bmkgMeta = getBmkgVisualMeta(estate.maxDailyBmkg)
-        const intensity =
-          estate.intensityMmPerDay !== null
-            ? `${formatRainfallNumber(estate.intensityMmPerDay, 1)} mm/HH`
-            : '—'
-        const peakDate = estate.maxDailyDateIso ? formatDateIndoShort(estate.maxDailyDateIso) : '—'
-
-        return `
-          <div style="min-width:205px">
-            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
-              <strong style="font-size:15px;font-weight:800;color:#0f172a;letter-spacing:-0.01em">${estate.estateName}</strong>
-              <span style="font-size:11px;font-weight:700;color:#64748b">${estate.year}</span>
-            </div>
-            <div style="margin-top:6px;margin-bottom:10px">
-              <span style="display:inline-block;border-radius:999px;background:${quad.badgeColor};color:#ffffff;font-size:11px;font-weight:700;padding:2.5px 10px;line-height:1.35">
-                ${quad.name}
-              </span>
-            </div>
-            <div style="border-top:1px solid #e2e8f0;padding-top:8px;display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:12px;line-height:1.4">
-              <span style="color:#475569;font-weight:500">CH</span>
-              <strong style="text-align:right;color:#0f172a;font-variant-numeric:tabular-nums">${formatRainfallInt(estate.totalRainfallMm)} mm</strong>
-              <span style="color:#475569;font-weight:500">HH</span>
-              <strong style="text-align:right;color:#0f172a;font-variant-numeric:tabular-nums">${formatRainfallInt(estate.totalRainyDays)} hari</strong>
-              <span style="color:#475569;font-weight:500">Max harian</span>
-              <strong style="text-align:right;color:#0f172a;font-variant-numeric:tabular-nums">${formatRainfallNumber(estate.maxDailyMm, 1)} mm</strong>
-              <span style="color:#475569;font-weight:500">Intensitas</span>
-              <strong style="text-align:right;color:#334155;font-variant-numeric:tabular-nums">${intensity}</strong>
-            </div>
-            <div style="margin-top:8px;padding:6px 8px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:10.5px;line-height:1.4;color:#475569">
-              <span style="font-weight:700;color:#0f172a">${bmkgMeta ? bmkgMeta.shortLabel : '—'}</span>
-              <span> (${peakDate}) · ${quad.riskNote}</span>
-            </div>
-          </div>
-        `
+      borderRadius: 6,
+      padding: [3, 7],
+      extraCssText: 'max-width: min(16rem, 80vw); white-space: normal; overflow-wrap: anywhere;',
+      textStyle: { color: '#0f172a', fontSize: 11, fontWeight: 600 },
+      formatter: (params: { data?: unknown }) => {
+        const estate = (params.data as { estate?: RainfallEstateOverview } | undefined)?.estate
+        return estate ? format.encodeHTML(`${estate.estateName} · ${estate.estateCode}`) : ''
       },
     },
     xAxis: {
       type: 'value',
-      name: 'Total Hari Hujan (HH)',
+      name: 'Rata-rata HH / tahun',
       nameLocation: 'middle',
-      nameGap: 30,
+      nameGap: 23,
       min: 0,
       max: xMax,
       nameTextStyle: { color: '#0f172a', fontSize: 12, fontWeight: 700 },
@@ -462,9 +527,9 @@ const chartOption = computed(() => {
     },
     yAxis: {
       type: 'value',
-      name: 'Total Curah Hujan (CH) (mm)',
+      name: 'Rata-rata CH / tahun (mm)',
       nameLocation: 'middle',
-      nameGap: 50,
+      nameGap: 40,
       min: 0,
       max: yMax,
       nameTextStyle: { color: '#0f172a', fontSize: 12, fontWeight: 700 },
@@ -498,102 +563,10 @@ const chartOption = computed(() => {
           animation: false,
           z: 1,
           data: [
-            [
-              {
-                coord: [0, yThreshold],
-                itemStyle: { color: RAINFALL_QUADRANT_DEFS.hujan_ekstrem_singkat.areaColor },
-                label: {
-                  show: true,
-                  position: 'insideTopLeft',
-                  distance: 10,
-                  formatter: RAINFALL_QUADRANT_DEFS.hujan_ekstrem_singkat.name,
-                  color: '#ffffff',
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  backgroundColor: RAINFALL_QUADRANT_DEFS.hujan_ekstrem_singkat.badgeColor,
-                  borderColor: '#ffffff',
-                  borderWidth: 2,
-                  borderRadius: 999,
-                  padding: [5, 13],
-                  shadowBlur: 8,
-                  shadowColor: 'rgba(15, 23, 42, 0.16)',
-                  shadowOffsetY: 2,
-                },
-              },
-              { coord: [xThreshold, yMax] },
-            ],
-            [
-              {
-                coord: [xThreshold, yThreshold],
-                itemStyle: { color: RAINFALL_QUADRANT_DEFS.basah_intensif.areaColor },
-                label: {
-                  show: true,
-                  position: 'insideTopRight',
-                  distance: 10,
-                  formatter: RAINFALL_QUADRANT_DEFS.basah_intensif.name,
-                  color: '#ffffff',
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  backgroundColor: RAINFALL_QUADRANT_DEFS.basah_intensif.badgeColor,
-                  borderColor: '#ffffff',
-                  borderWidth: 2,
-                  borderRadius: 999,
-                  padding: [5, 14],
-                  shadowBlur: 8,
-                  shadowColor: 'rgba(15, 23, 42, 0.16)',
-                  shadowOffsetY: 2,
-                },
-              },
-              { coord: [xMax, yMax] },
-            ],
-            [
-              {
-                coord: [0, 0],
-                itemStyle: { color: RAINFALL_QUADRANT_DEFS.kering_defisit.areaColor },
-                label: {
-                  show: true,
-                  position: 'insideBottomLeft',
-                  distance: 10,
-                  formatter: RAINFALL_QUADRANT_DEFS.kering_defisit.name,
-                  color: '#ffffff',
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  backgroundColor: RAINFALL_QUADRANT_DEFS.kering_defisit.badgeColor,
-                  borderColor: '#ffffff',
-                  borderWidth: 2,
-                  borderRadius: 999,
-                  padding: [5, 13],
-                  shadowBlur: 8,
-                  shadowColor: 'rgba(15, 23, 42, 0.16)',
-                  shadowOffsetY: 2,
-                },
-              },
-              { coord: [xThreshold, yThreshold] },
-            ],
-            [
-              {
-                coord: [xThreshold, 0],
-                itemStyle: { color: RAINFALL_QUADRANT_DEFS.hujan_merata.areaColor },
-                label: {
-                  show: true,
-                  position: 'insideBottomRight',
-                  distance: 10,
-                  formatter: RAINFALL_QUADRANT_DEFS.hujan_merata.name,
-                  color: '#ffffff',
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  backgroundColor: RAINFALL_QUADRANT_DEFS.hujan_merata.badgeColor,
-                  borderColor: '#ffffff',
-                  borderWidth: 2,
-                  borderRadius: 999,
-                  padding: [5, 14],
-                  shadowBlur: 8,
-                  shadowColor: 'rgba(15, 23, 42, 0.16)',
-                  shadowOffsetY: 2,
-                },
-              },
-              { coord: [xMax, yThreshold] },
-            ],
+            quadrantArea('hujan_ekstrem_singkat', 'insideTopLeft', [0, yThreshold], [xThreshold, yMax]),
+            quadrantArea('basah_intensif', 'insideTopRight', [xThreshold, yThreshold], [xMax, yMax]),
+            quadrantArea('kering_defisit', 'insideBottomLeft', [0, 0], [xThreshold, yThreshold]),
+            quadrantArea('hujan_merata', 'insideBottomRight', [xThreshold, 0], [xMax, yThreshold]),
           ],
         },
       },
@@ -623,7 +596,7 @@ const chartOption = computed(() => {
 <template>
   <section
     aria-label="Kuadran Intensitas Hujan (CH vs Hari Hujan)"
-    class="relative flex h-full min-w-0 flex-col justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition-shadow duration-200 hover:shadow-md"
+    class="relative flex h-full min-w-0 flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-3 shadow-sm transition-shadow duration-200 hover:shadow-md sm:p-4"
   >
     <!-- Header matching reference layout -->
     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -636,7 +609,7 @@ const chartOption = computed(() => {
             Kuadran Intensitas Hujan (CH vs Hari Hujan)
           </h3>
           <p class="mt-0.5 text-xs text-slate-500">
-            Sebaran kebun berdasarkan total curah hujan, frekuensi hari hujan, dan intensitas puncak harian.
+            Satu bubble per kebun: rata-rata tahunan CH dan HH, warna berdasarkan intensitas CH / HH.
           </p>
         </div>
       </div>
@@ -646,6 +619,15 @@ const chartOption = computed(() => {
           <HugeiconsIcon :icon="Calendar01Icon" :size="14" class="text-emerald-700 shrink-0" aria-hidden="true" />
           <span>{{ periodBadgeText }}</span>
         </div>
+
+        <button
+          v-if="activeEstates.length"
+          type="button"
+          class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-600 hover:border-emerald-300 hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-600"
+          @click="resetZoom"
+        >
+          Reset Zoom
+        </button>
 
         <button
           type="button"
@@ -666,38 +648,64 @@ const chartOption = computed(() => {
     </div>
 
     <!-- Main Quadrant Scatter Canvas -->
-    <div v-if="activeEstates.length === 0" class="flex h-[320px] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500">
+    <div v-if="activeEstates.length === 0" class="flex h-[clamp(22rem,49vh,30rem)] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500">
       Belum ada kebun aktif melapor pada cakupan filter ini.
     </div>
     <ClientOnly v-else>
-      <div class="h-[325px] w-full sm:h-[345px]">
+      <div
+        ref="chartContainer"
+        tabindex="-1"
+        class="h-[clamp(22rem,49vh,30rem)] w-full touch-pan-y"
+        @wheel.capture="handleTrackpadPinch"
+        @touchstart.capture="handleTouchStart"
+        @touchmove.capture="handleTouchMove"
+        @touchend.capture="endPinch"
+        @touchcancel.capture="endPinch"
+      >
         <VChart
+          ref="chartRef"
           :option="chartOption"
           autoresize
           class="h-full w-full"
           @click="handlePointClick"
-          @zr:click="handleZrClick"
+          @datazoom="hideHoverLabel"
         />
       </div>
       <template #fallback>
-        <div class="flex h-[325px] w-full items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-400">
+        <div class="flex h-[clamp(22rem,49vh,30rem)] w-full items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-400">
           Menyiapkan kuadran intensitas hujan...
         </div>
       </template>
     </ClientOnly>
 
-    <!-- Clean 2-Column Bottom Legend Bar (Reference Image 3 Style) -->
-    <div class="rounded-2xl border border-slate-200/85 bg-white px-4 py-3.5 shadow-2xs">
+    <section
+      v-if="inspectedEstateHtml"
+      aria-label="Detail kebun terpilih"
+      class="relative rounded-2xl border border-slate-200/85 bg-white p-3 shadow-2xs"
+      @keydown.esc.stop="closeInspector"
+    >
+      <button
+        type="button"
+        aria-label="Tutup detail kebun"
+        class="absolute right-3 top-3 inline-flex size-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
+        @click="closeInspector"
+      >
+        <HugeiconsIcon :icon="Cancel01Icon" :size="14" aria-hidden="true" />
+      </button>
+      <div class="[&>div]:w-full [&>div]:max-w-none [&>div>div:first-child]:pr-9" v-html="inspectedEstateHtml" />
+    </section>
+
+    <div v-else class="rounded-2xl border border-slate-200/85 bg-white px-4 py-3.5 shadow-2xs">
       <div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] xl:divide-x xl:divide-slate-200">
         <!-- Left Column: Warna Bubble -->
         <div class="space-y-2">
           <div>
             <p class="text-xs font-extrabold text-slate-900">Warna Bubble</p>
-            <p class="text-[11px] text-slate-500">Intensitas maksimum harian (mm/hari)</p>
+            <p class="text-[11px] text-slate-500">Intensitas rata-rata (mm/HH), skala relatif</p>
           </div>
           <div class="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
             <div
-              v-for="tier in QUADRANT_INTENSITY_TIERS"
+              v-for="tier in intensityTiers"
               :key="tier.key"
               class="flex items-center gap-2"
             >
@@ -708,8 +716,8 @@ const chartOption = computed(() => {
                 aria-hidden="true"
               />
               <div class="min-w-0 leading-tight">
-                <span class="block text-[11px] font-bold text-slate-900 tabular-nums">{{ tier.rangeLabel }}</span>
-                <span class="block text-[10px] text-slate-500">{{ tier.label }}</span>
+                <span class="block text-[11px] font-bold text-slate-900">{{ tier.label }}</span>
+                <span class="block text-[10px] tabular-nums text-slate-500">{{ tier.rangeLabel }}</span>
               </div>
             </div>
           </div>
@@ -723,8 +731,8 @@ const chartOption = computed(() => {
           </div>
           <div class="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
             <div
-              v-for="item in quadrantLegendSwatches"
-              :key="item.id"
+              v-for="(item, id) in quadrantLabels"
+              :key="id"
               class="flex items-center gap-2.5"
             >
               <span
@@ -787,7 +795,7 @@ const chartOption = computed(() => {
                 <svg viewBox="0 0 260 175" class="w-full max-w-[280px] mx-auto" aria-hidden="true">
                   <!-- Axis captions -->
                   <text x="14" y="88" transform="rotate(-90 14 88)" text-anchor="middle" font-size="8.5" font-weight="700" fill="#475569">Total Curah Hujan (CH)</text>
-                  <text x="144" y="169" text-anchor="middle" font-size="8.5" font-weight="700" fill="#475569">Total Hari Hujan (HH)</text>
+                  <text x="144" y="169" text-anchor="middle" font-size="8.5" font-weight="700" fill="#475569">Rata-rata HH / tahun</text>
 
                   <!-- 4 Pastel Quadrants -->
                   <rect x="44" y="12" width="98" height="68" fill="#ffe4e6" fill-opacity="0.7" />
@@ -838,7 +846,7 @@ const chartOption = computed(() => {
                   </div>
                   <div class="min-w-0 leading-snug">
                     <p class="text-xs font-extrabold text-slate-900">Sumbu Y – Curah Hujan (CH)</p>
-                    <p class="mt-0.5 text-[11px] text-slate-500">Total akumulasi volume curah hujan pada periode aktif (mm).</p>
+                    <p class="mt-0.5 text-[11px] text-slate-500">Rata-rata total curah hujan per tahun teramati pada rentang aktif (mm).</p>
                   </div>
                 </div>
 
@@ -848,7 +856,7 @@ const chartOption = computed(() => {
                   </div>
                   <div class="min-w-0 leading-snug">
                     <p class="text-xs font-extrabold text-slate-900">Bubble (Lingkaran)</p>
-                    <p class="mt-0.5 text-[11px] text-slate-500">Mewakili 1 kebun; ukuran dan warnanya menandakan puncak hujan harian.</p>
+                    <p class="mt-0.5 text-[11px] text-slate-500">Mewakili 1 kebun; ukuran dan warnanya menandakan intensitas rata-rata (mm/HH).</p>
                   </div>
                 </div>
               </div>
@@ -865,21 +873,21 @@ const chartOption = computed(() => {
                   <h4 class="text-xs sm:text-sm font-extrabold text-slate-900">2. Makna Ukuran Bubble</h4>
                 </div>
                 <p class="mt-1 text-[11px] text-slate-500">
-                  Makin besar lingkaran, makin tinggi rekor puncak hujan harian (mm/hari) di kebun tersebut.
+                  Makin besar lingkaran, makin tinggi intensitas rata-rata per hari hujan (mm/HH).
                 </p>
               </div>
               <div class="flex items-end justify-around pt-1 text-center">
                 <div class="flex flex-col items-center gap-1.5">
                   <span class="size-5 rounded-full bg-slate-400/70" aria-hidden="true" />
-                  <span class="text-[10.5px] font-semibold text-slate-600 leading-tight">Puncak<br>rendah</span>
+                  <span class="text-[10.5px] font-semibold text-slate-600 leading-tight">Intensitas<br>rendah</span>
                 </div>
                 <div class="flex flex-col items-center gap-1.5">
                   <span class="size-8 rounded-full bg-slate-500/75" aria-hidden="true" />
-                  <span class="text-[10.5px] font-semibold text-slate-600 leading-tight">Puncak<br>sedang</span>
+                  <span class="text-[10.5px] font-semibold text-slate-600 leading-tight">Intensitas<br>sedang</span>
                 </div>
                 <div class="flex flex-col items-center gap-1.5">
                   <span class="size-12 rounded-full bg-slate-600/80" aria-hidden="true" />
-                  <span class="text-[10.5px] font-semibold text-slate-600 leading-tight">Puncak<br>tinggi</span>
+                  <span class="text-[10.5px] font-semibold text-slate-600 leading-tight">Intensitas<br>tinggi</span>
                 </div>
               </div>
             </div>
@@ -889,15 +897,15 @@ const chartOption = computed(() => {
               <div>
                 <div class="flex items-center gap-2">
                   <HugeiconsIcon :icon="PaintBoardIcon" :size="16" class="text-emerald-700 shrink-0" aria-hidden="true" />
-                  <h4 class="text-xs sm:text-sm font-extrabold text-slate-900">3. Makna Warna Bubble (Puncak Harian BMKG)</h4>
+                  <h4 class="text-xs sm:text-sm font-extrabold text-slate-900">3. Makna Warna Bubble (Intensitas Rata-rata)</h4>
                 </div>
                 <p class="mt-1 text-[11px] text-slate-500">
-                  Menunjukkan kategori intensitas berdasarkan curah hujan harian maksimum kebun.
+                  Lima tingkat relatif dari intensitas rata-rata kebun pada filter aktif; ini bukan kategori BMKG harian.
                 </p>
               </div>
               <div class="grid grid-cols-5 gap-1.5 pt-1 text-center">
                 <div
-                  v-for="tier in QUADRANT_INTENSITY_TIERS"
+                  v-for="tier in intensityTiers"
                   :key="tier.key"
                   class="flex flex-col items-center gap-1.5"
                 >
@@ -962,15 +970,16 @@ const chartOption = computed(() => {
               dengan bubble kategori
               <span class="inline-flex items-center gap-1 align-middle font-bold text-slate-900">
                 <span class="inline-block size-2.5 rounded-full border border-white/80" :style="{ backgroundColor: readingExample.bubbleColor }" />
-                {{ readingExample.bmkgLabel }}
+                {{ readingExample.intensityLevelLabel }}
               </span>
-              (puncak <strong>{{ readingExample.peakText }} mm/hari</strong>) → artinya curah hujan {{ readingExample.takeaway }}
+              (intensitas <strong>{{ readingExample.peakText }} mm/HH</strong>) → artinya curah hujan {{ readingExample.takeaway }}
             </p>
             <p v-else class="text-[11.5px] leading-relaxed text-slate-700">
-              Lihat posisi kuadran untuk membaca volume vs frekuensi hujan, lalu cek warna dan ukuran bubble untuk menilai risiko puncak hujan harian kebun.
+              Lihat posisi kuadran untuk membaca volume vs frekuensi hujan, lalu cek warna dan ukuran bubble untuk membandingkan intensitas rata-rata antar kebun.
             </p>
             <p class="text-[11px] font-medium text-emerald-800">
-              Tips: Arahkan kursor untuk detail angka, atau klik bubble kebun untuk menyematkan label namanya.
+              Arahkan kursor ke bubble untuk melihat identitas kebun. Klik atau ketuk bubble untuk memperbesar area kebun dan membuka detail.
+              Gunakan roda mouse di area plot atau cubit untuk zoom, lalu geser plot untuk menelusurinya.
             </p>
           </div>
         </div>

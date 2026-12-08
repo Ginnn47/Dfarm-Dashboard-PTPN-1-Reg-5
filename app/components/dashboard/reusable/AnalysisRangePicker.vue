@@ -178,7 +178,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 
     <div
       v-if="isOpen"
-      class="absolute left-0 top-full z-50 mt-1.5 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl ring-1 ring-black/5"
+      class="absolute left-0 top-full z-50 mt-1.5 w-full sm:w-[22rem] rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl ring-1 ring-black/5"
       role="dialog"
       aria-label="Pilih rentang analisis"
     >

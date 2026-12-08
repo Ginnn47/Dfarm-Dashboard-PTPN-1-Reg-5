@@ -127,6 +127,9 @@ export function formatRainfallErrorResponse(
   error: unknown,
   requestId: string,
 ): RainfallDashboardErrorResponse {
+  if (!(error instanceof ProductionApiError) || error.code === 'INTERNAL_ERROR') {
+    console.error(`[Curah Hujan API] Request ${requestId} failed`, error)
+  }
   const apiError =
     error instanceof ProductionApiError
       ? error

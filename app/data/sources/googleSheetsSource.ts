@@ -1,3 +1,4 @@
+import { createAppScopedStore } from '../../utils/appScopedStore.ts'
 ﻿import type { ProductionDataSource, ProductionDataSourceMeta, ProductionRecord, DataSourceStatus } from '../production/types.ts'
 
 import { reactive, ref } from 'vue'
@@ -18,8 +19,6 @@ function createGoogleSheetsSourceMeta(): ProductionDataSourceMeta {
     note: 'Belum ada pemeriksaan koneksi pada sesi ini.',
   }
 }
-
-export const googleSheetsSourceMeta = reactive<ProductionDataSourceMeta>(createGoogleSheetsSourceMeta())
 
 export function createGoogleSheetsSource(
   sourceMeta: ProductionDataSourceMeta = reactive<ProductionDataSourceMeta>(createGoogleSheetsSourceMeta()),
@@ -49,6 +48,7 @@ export function createGoogleSheetsSource(
       sourceMeta.validationStatus = 'not-run'
       sourceMeta.errorCode = undefined
       sourceMeta.errorMessage = undefined
+      sourceMeta.validationSummary = undefined
       records.value = []
       sourceMeta.recordCount = 0
       lastError.value = null
@@ -65,6 +65,24 @@ export function createGoogleSheetsSource(
         sourceMeta.lastUpdated = response.meta.generatedAt
         sourceMeta.lastChecked = response.meta.generatedAt
         sourceMeta.lastSuccessful = response.meta.generatedAt
+        sourceMeta.validationSummary = response.data.validation
+          ? {
+              totalRows: response.data.validation.totalRows,
+              acceptedRows: response.data.validation.acceptedRows,
+              rejectedRows: response.data.validation.rejectedRows,
+              warningCount: response.data.validation.warningCount,
+              sheets: response.data.validation.diagnostics?.sheets?.map((s) => ({
+                sheetName: s.sheetName,
+                reportingYear: s.reportingYear,
+                excludedFromCanonical: s.excludedFromCanonical,
+                blankRows: s.blankRows,
+                nonBlankRows: s.nonBlankRows,
+                candidateRows: s.candidateRows,
+                acceptedRows: s.acceptedRows,
+                rejectedRows: s.rejectedRows,
+              })),
+            }
+          : undefined
         sourceMeta.note = response.data.validation.warningCount > 0
           ? `${response.data.validation.warningCount} peringatan validasi.`
           : 'Data tervalidasi dari endpoint Production.'
@@ -95,7 +113,7 @@ export function createGoogleSheetsSource(
   }
 }
 
-export const googleSheetsSource: ProductionDataSource = createGoogleSheetsSource(googleSheetsSourceMeta)
+export const useGoogleSheetsSource = createAppScopedStore(createGoogleSheetsSource)
 
 function readSourceError(error: unknown): { code: string | null; message: string } {
   if (error && typeof error === 'object' && 'data' in error) {

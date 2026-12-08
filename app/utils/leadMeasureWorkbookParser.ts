@@ -98,7 +98,13 @@ function detectMasterDayColumns(cells: Map<string, string>): Array<{ col: string
 }
 
 function masterMetricFromHeader(cells: Map<string, string>): LeadMeasureMetricCode | null {
-  const text = [...cells.values()].map((value) => value.trim().toUpperCase()).filter(Boolean).join(' ')
+  const entries = [...cells.entries()]
+  const hasSectionCols = entries.some(([col, value]) => columnIndex(col) >= 7 && value.trim() !== '')
+  const targetValues = entries
+    .filter(([col]) => (hasSectionCols ? columnIndex(col) >= 7 : columnIndex(col) >= 3))
+    .map(([, value]) => value.trim().toUpperCase())
+    .filter(Boolean)
+  const text = targetValues.join(' ')
   if (text.includes('% PRODUKSI')) return 'production_achievement_pct'
   if (text.includes('% HKO SADAP')) return 'tapping_day_achievement_pct'
   if (text.includes('PER TAPPER')) return 'productivity_per_tapper'
@@ -107,18 +113,26 @@ function masterMetricFromHeader(cells: Map<string, string>): LeadMeasureMetricCo
 }
 
 function detectMasterProdSections(sheetRows: Map<number, Map<string, string>>): MasterProdSection[] {
-  const headers: Array<{ headerRow: number; metricCode: LeadMeasureMetricCode; dayColumns: Array<{ col: string; day: number }> }> = []
+  const allSectionStarts: number[] = []
   for (const [rowNumber, cells] of sheetRows.entries()) {
-    if ((cells.get('B') || '').trim().toUpperCase() !== 'KEBUN') continue
+    if ((cells.get('B') || '').trim().toUpperCase() === 'KEBUN') {
+      allSectionStarts.push(rowNumber)
+    }
+  }
+  allSectionStarts.sort((a, b) => a - b)
+
+  const maxRow = sheetRows.size > 0 ? Math.max(...sheetRows.keys()) + 1 : 0
+  const sections: MasterProdSection[] = []
+  for (let i = 0; i < allSectionStarts.length; i++) {
+    const headerRow = allSectionStarts[i]!
+    const endRow = allSectionStarts[i + 1] ?? maxRow
+    const cells = sheetRows.get(headerRow) || new Map<string, string>()
     const metricCode = masterMetricFromHeader(cells)
-    const dayColumns = detectMasterDayColumns(sheetRows.get(rowNumber + 1) || new Map())
-    if (metricCode && dayColumns.length > 0) headers.push({ headerRow: rowNumber, metricCode, dayColumns })
+    const dayColumns = detectMasterDayColumns(sheetRows.get(headerRow + 1) || new Map())
+    if (metricCode && dayColumns.length > 0) sections.push({ headerRow, endRow, metricCode, dayColumns })
   }
 
-  return headers.map((section, index) => ({
-    ...section,
-    endRow: headers[index + 1]?.headerRow ?? (Math.max(...sheetRows.keys()) + 1),
-  }))
+  return sections
 }
 
 function masterEstateForCells(cells: Map<string, string>, estates: LeadMeasureEstate[]): LeadMeasureEstate | null {
@@ -542,6 +556,48 @@ export async function parseLeadMeasureWorkbook(
       curMonthInfo.hasDailyObservations = true
       curMonthInfo.dailyCount = sheetDays.size
       availableMonthsMap.set(mIdx, curMonthInfo)
+
+      if (![...monthlyColMap.values()].includes(mIdx)) {
+        const monthPrefix = `${targetYear}-${String(mIdx).padStart(2, '0')}-`
+        const grouped = new Map<string, { estateId: string; estateName: string; metricCode: LeadMeasureMetricCode; unit: string; sum: number; count: number }>()
+
+        for (const obs of observations) {
+          if (obs.periodType !== 'daily' || !obs.periodKey.startsWith(monthPrefix) || obs.value == null) continue
+          const key = `${obs.estateId}|${obs.metricCode}`
+          const entry = grouped.get(key) || {
+            estateId: obs.estateId,
+            estateName: obs.estateName,
+            metricCode: obs.metricCode,
+            unit: obs.unit,
+            sum: 0,
+            count: 0,
+          }
+          entry.sum += obs.value
+          entry.count += 1
+          grouped.set(key, entry)
+        }
+
+        for (const entry of grouped.values()) {
+          const avg = Math.round((entry.sum / entry.count) * 100) / 100
+          observations.push({
+            id: `${entry.estateId}-${entry.metricCode}-${targetYear}-${String(mIdx).padStart(2, '0')}-monthly`,
+            estateId: entry.estateId,
+            estateName: entry.estateName,
+            reportingYear: targetYear,
+            metricCode: entry.metricCode,
+            periodType: 'monthly',
+            periodKey: `${targetYear}-${String(mIdx).padStart(2, '0')}`,
+            periodIndex: mIdx,
+            periodLabel: mName,
+            value: avg,
+            unit: entry.unit,
+            measurementBasis: 'working_day',
+            sourceSheet: masterSheet.rawName,
+            sourceReference: `AVG(${entry.count}d)`,
+            dataStatus: 'valid',
+          })
+        }
+      }
     }
   }
 

@@ -104,8 +104,35 @@ export async function readOnFarmDashboard(
 
   // Extract raw grids (defaulting to empty array if values omitted)
   const rkapGrid = rkapRes.values || []
-  const sapGrid = sapRes.values || []
+  let sapGrid = sapRes.values || []
   const rekapGrid = rekapRes.values || []
+  let effectiveConfig = config
+
+  // Auto-expand ZESTHLE152 to open-ended range when a stale bounded range (e.g. A1:V4820)
+  // hits its row ceiling so new SAP mutations below the ceiling are never truncated.
+  if (sap.endRow !== null && sapGrid.length >= sap.endRow) {
+    const openRange = `${sap.startCol}${sap.startRow}:${sap.endCol}`
+    const openQualifiedRange = `'${sap.sheetName.replace(/'/g, "''")}'!${openRange}`
+    const expandedSapRes = await createGoogleSheetsReader({
+      config: { spreadsheetId: config.spreadsheetId, range: openQualifiedRange },
+      accessTokenProvider,
+      ...readerOptionsOverride,
+    }).readValues()
+    sapGrid = expandedSapRes.values || sapGrid
+    effectiveConfig = {
+      ...config,
+      sheets: {
+        ...config.sheets,
+        sap: {
+          ...sap,
+          range: openRange,
+          qualifiedRange: openQualifiedRange,
+          endRow: null,
+          expectedRowSpan: null,
+        },
+      },
+    }
+  }
 
   const now = new Date().toISOString()
 
@@ -114,7 +141,7 @@ export async function readOnFarmDashboard(
     rkapGrid,
     sapGrid,
     rekapGrid,
-    config,
+    config: effectiveConfig,
     sourceType: 'google-sheets',
     spreadsheetId: config.spreadsheetId,
     extractedAt: now,

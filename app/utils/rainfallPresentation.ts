@@ -12,7 +12,6 @@ import {
   classifyReportingStatus,
   classifySchmidtFerguson,
 } from '../../shared/rainfall/calculator.ts'
-import { classifyDailyBmkg } from '../../shared/rainfall/mapper.ts'
 
 export const RAINFALL_MONTH_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
@@ -255,24 +254,24 @@ export const RAINFALL_QUADRANT_DEFS: Record<RainfallQuadrantId, RainfallQuadrant
   },
   hujan_ekstrem_singkat: {
     id: 'hujan_ekstrem_singkat',
-    name: 'Badai Ekstrem Singkat',
-    riskNote: 'Volume harian ekstrem memicu banjir kilat meski hari hujan tidak dominan.',
+    name: 'CH Tinggi, HH Rendah',
+    riskNote: 'Volume tinggi pada hari hujan relatif sedikit; kejadian ekstrem harian perlu diverifikasi terpisah.',
     badgeColor: '#b23a3a',
     areaColor: 'rgba(254, 205, 211, 0.45)',
     toneClass: 'text-rose-700',
   },
   hujan_merata: {
     id: 'hujan_merata',
-    name: 'Gerimis Merata',
-    riskNote: 'Distribusi hujan relatif seimbang mendukung pertumbuhan vegetatif.',
+    name: 'CH Rendah, HH Tinggi',
+    riskNote: 'Hari hujan relatif sering dengan volume lebih rendah; tidak otomatis berarti gerimis setiap hari.',
     badgeColor: '#2e8540',
     areaColor: 'rgba(209, 250, 229, 0.52)',
     toneClass: 'text-emerald-700',
   },
   kering_defisit: {
     id: 'kering_defisit',
-    name: 'Relatif Kering / Parsial',
-    riskNote: 'Waspada defisit air tanah & risiko kekeringan; pantau penyiraman/konservasi lengas.',
+    name: 'CH & HH Rendah',
+    riskNote: 'Nilai relatif rendah; periksa cakupan sumber sebelum menyimpulkan defisit air.',
     badgeColor: '#c68a2b',
     areaColor: 'rgba(254, 243, 199, 0.54)',
     toneClass: 'text-amber-700',
@@ -379,10 +378,10 @@ export function isActiveReportingEstate(summary: RainfallEstateSummary): boolean
   )
 }
 
-export function sortRainfallRanking(
-  estates: RainfallEstateSummary[],
+export function sortRainfallRanking<T extends RainfallEstateSummary>(
+  estates: T[],
   mode: RainfallRankingSortMode,
-): RainfallEstateSummary[] {
+): T[] {
   const active = estates.filter(isActiveReportingEstate)
   return [...active].sort((a, b) => {
     if (mode === 'driest') {
@@ -587,152 +586,50 @@ function roundPresentation1(value: number): number {
   return Math.round(value * 10) / 10
 }
 
-export interface RainfallTopExtremeItem {
-  rank: number
+export interface RainfallMonthlyPeak {
   estateCode: string
   estateName: string
-  dateIso: string | null
-  dateLabel: string
+  year: number
+  month: number
   rainfallMm: number
-  bmkgCategory: RainfallBmkgCategory | null
-  bmkgShortLabel: string
 }
 
-export interface RainfallTopExtremeResult {
-  mode: 'regional' | 'single-estate'
-  estateName: string | null
-  items: RainfallTopExtremeItem[]
-}
-
-function compactBmkgLabel(category: RainfallBmkgCategory | null): string {
-  if (!category) return '—'
-  if (category === 'sangat_lebat') return 'Sgt Lebat'
-  return BMKG_VISUAL_MAP[category]?.shortLabel ?? '—'
-}
-
-export function buildTopExtremeHighlights(params: {
+/** Ranks observed estate-month totals. Regional results show each estate once. */
+export function buildTopMonthlyRainfallHighlights(params: {
   estateSummaries: RainfallEstateSummary[]
-  dailyBuckets: Record<string, RainfallDailyMonthBucket>
   selectedEstate: string
-  selectedYear?: 'ALL' | number
-  bulanAwal?: number
-  bulanAkhir?: number
-  limit?: number
-}): RainfallTopExtremeResult {
-  const limit = Math.max(1, params.limit ?? 5)
-  const bulanAwal = Math.max(1, Math.min(12, params.bulanAwal ?? 1))
-  const bulanAkhir = Math.max(bulanAwal, Math.min(12, params.bulanAkhir ?? 12))
-  const selectedYear = params.selectedYear ?? 'ALL'
+  selectedYear: 'ALL' | number
+  bulanAwal: number
+  bulanAkhir: number
+}): RainfallMonthlyPeak[] {
+  const { estateSummaries, selectedEstate, selectedYear, bulanAwal, bulanAkhir } = params
+  const regional = selectedEstate === 'ALL'
+  const observations: RainfallMonthlyPeak[] = []
 
-  if (params.selectedEstate !== 'ALL') {
-    const matchedSummary = params.estateSummaries.find(
-      (s) => s.estateCode === params.selectedEstate,
-    )
-    let resolvedName = matchedSummary?.estateName ?? null
-    const bestByDate = new Map<
-      string,
-      {
-        dateIso: string
-        estateCode: string
-        estateName: string
-        rainfallMm: number
-        bmkgCategory: RainfallBmkgCategory | null
-      }
-    >()
+  for (const { estateCode, estateName, year, monthlyTotals } of estateSummaries) {
+    if (selectedYear !== 'ALL' && year !== selectedYear) continue
+    if (!regional && estateCode !== selectedEstate) continue
 
-    for (const bucket of Object.values(params.dailyBuckets)) {
-      if (bucket.estateCode !== params.selectedEstate) continue
-      if (selectedYear !== 'ALL' && bucket.year !== selectedYear) continue
-      if (bucket.month < bulanAwal || bucket.month > bulanAkhir) continue
-      if (!resolvedName && bucket.estateName) resolvedName = bucket.estateName
-
-      for (const day of bucket.days) {
-        if (day.rainfallMm === null || !Number.isFinite(day.rainfallMm) || day.rainfallMm <= 0) {
-          continue
-        }
-        const existing = bestByDate.get(day.dateIso)
-        if (!existing || day.rainfallMm > existing.rainfallMm) {
-          bestByDate.set(day.dateIso, {
-            dateIso: day.dateIso,
-            estateCode: bucket.estateCode,
-            estateName: bucket.estateName,
-            rainfallMm: roundPresentation1(day.rainfallMm),
-            bmkgCategory: day.bmkgCategory ?? classifyDailyBmkg(day.rainfallMm),
-          })
-        }
-      }
-    }
-
-    const items = [...bestByDate.values()]
-      .sort((a, b) => {
-        if (b.rainfallMm !== a.rainfallMm) return b.rainfallMm - a.rainfallMm
-        return b.dateIso.localeCompare(a.dateIso)
-      })
-      .slice(0, limit)
-      .map((entry, idx) => ({
-        rank: idx + 1,
-        estateCode: entry.estateCode,
-        estateName: entry.estateName,
-        dateIso: entry.dateIso,
-        dateLabel: formatDateIndoShort(entry.dateIso),
-        rainfallMm: entry.rainfallMm,
-        bmkgCategory: entry.bmkgCategory,
-        bmkgShortLabel: compactBmkgLabel(entry.bmkgCategory),
-      }))
-
-    return {
-      mode: 'single-estate',
-      estateName: resolvedName ?? params.selectedEstate,
-      items,
+    for (let month = bulanAwal; month <= bulanAkhir; month++) {
+      const rainfallMm = monthlyTotals[month - 1]
+      if (rainfallMm == null || !Number.isFinite(rainfallMm)) continue
+      observations.push({ estateCode, estateName, year, month, rainfallMm })
     }
   }
 
-  // Regional mode: top N unique estates deduplicated by estateCode
-  const bestByEstate = new Map<string, RainfallEstateSummary>()
-  for (const summary of params.estateSummaries) {
-    if (selectedYear !== 'ALL' && summary.year !== selectedYear) continue
-    if (!Number.isFinite(summary.maxDailyMm) || summary.maxDailyMm <= 0) continue
+  observations.sort((a, b) => b.rainfallMm - a.rainfallMm
+    || b.year - a.year
+    || b.month - a.month
+    || a.estateCode.localeCompare(b.estateCode, 'id-ID', { numeric: true }),
+  )
 
-    const existing = bestByEstate.get(summary.estateCode)
-    if (
-      !existing ||
-      summary.maxDailyMm > existing.maxDailyMm ||
-      (summary.maxDailyMm === existing.maxDailyMm &&
-        summary.totalRainfallMm > existing.totalRainfallMm) ||
-      (summary.maxDailyMm === existing.maxDailyMm &&
-        summary.totalRainfallMm === existing.totalRainfallMm &&
-        summary.year > existing.year)
-    ) {
-      bestByEstate.set(summary.estateCode, summary)
-    }
-  }
-
-  const items = [...bestByEstate.values()]
-    .sort((a, b) => {
-      if (b.maxDailyMm !== a.maxDailyMm) return b.maxDailyMm - a.maxDailyMm
-      if (b.totalRainfallMm !== a.totalRainfallMm) return b.totalRainfallMm - a.totalRainfallMm
-      return a.estateCode.localeCompare(b.estateCode)
-    })
-    .slice(0, limit)
-    .map((summary, idx) => {
-      const bmkgCategory = summary.maxDailyBmkg ?? classifyDailyBmkg(summary.maxDailyMm)
-      return {
-        rank: idx + 1,
-        estateCode: summary.estateCode,
-        estateName: summary.estateName,
-        dateIso: summary.maxDailyDateIso,
-        dateLabel: formatDateIndoShort(summary.maxDailyDateIso),
-        rainfallMm: roundPresentation1(summary.maxDailyMm),
-        bmkgCategory,
-        bmkgShortLabel: compactBmkgLabel(bmkgCategory),
-      }
-    })
-
-  return {
-    mode: 'regional',
-    estateName: null,
-    items,
-  }
+  const seen = new Set<string>()
+  return observations.filter((item) => {
+    const key = regional ? item.estateCode : `${item.year}|${item.month}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(0, 5)
 }
 
 export interface RainfallMatrixEstateRow {
@@ -920,15 +817,72 @@ export function consolidateRainfallMatrixEstates(
     rows.push(buildRowFromSingleSummary(fallback, []))
   }
 
-  return rows.sort((a, b) => {
-    const aActive = a.reportingStatus === 'full' || a.reportingStatus === 'partial'
-    const bActive = b.reportingStatus === 'full' || b.reportingStatus === 'partial'
-    if (aActive !== bActive) return aActive ? -1 : 1
-    if (aActive && bActive && b.totalRainfallMm !== a.totalRainfallMm) {
-      return b.totalRainfallMm - a.totalRainfallMm
-    }
-    return a.estateCode.localeCompare(b.estateCode)
-  })
+  return rows.sort((a, b) => a.estateCode.localeCompare(b.estateCode, 'id-ID', { numeric: true }))
+}
+
+export const RAINFALL_CLIMATE_TYPES = {
+  A: { type: 'A', label: 'Sangat Basah', range: 'Q < 14,3', vegetation: 'Hutan hujan tropis', color: '#075985' },
+  B: { type: 'B', label: 'Basah', range: '14,3 ≤ Q < 33,3', vegetation: 'Hutan hujan tropis', color: '#0284c7' },
+  C: { type: 'C', label: 'Agak Basah', range: '33,3 ≤ Q < 60,0', vegetation: 'Peralihan hutan hujan tropis ke hutan gugur', color: '#047857' },
+  D: { type: 'D', label: 'Sedang', range: '60,0 ≤ Q < 100,0', vegetation: 'Hutan gugur atau hutan musim', color: '#0f766e' },
+  E: { type: 'E', label: 'Agak Kering', range: '100,0 ≤ Q < 167,0', vegetation: 'Peralihan hutan musim ke padang sabana', color: '#b45309' },
+  F: { type: 'F', label: 'Kering', range: '167,0 ≤ Q < 300,0', vegetation: 'Padang sabana', color: '#c2410c' },
+  G: { type: 'G', label: 'Sangat Kering', range: '300,0 ≤ Q < 700,0', vegetation: 'Padang ilalang', color: '#9a3412' },
+  H: { type: 'H', label: 'Luar Biasa Kering', range: 'Q ≥ 700,0', vegetation: 'Padang ilalang, seperti tipe G', color: '#7c2d12' },
+} as const
+
+function summarizeClimateRows(rows: RainfallMatrixEstateRow[]) {
+  const counts: Record<RainfallSchmidtFergusonType, number> = {
+    A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, G: 0, H: 0, 'N/A': 0,
+  }
+  for (const row of rows) counts[row.climateType]++
+
+  const classifiedTypes = Object.values(RAINFALL_CLIMATE_TYPES).map(({ type }) => type)
+  const highest = Math.max(...classifiedTypes.map((type) => counts[type]))
+  const leadingTypes = classifiedTypes.filter((type) => highest > 0 && counts[type] === highest)
+  return { counts, leadingTypes, totalEstates: rows.length }
+}
+
+function getObservedClimateRows(
+  summaries: RainfallEstateSummary[],
+  selectedYear: 'ALL' | number,
+  startMonth: number,
+  endMonth: number,
+) {
+  return consolidateRainfallMatrixEstates(summaries, selectedYear)
+    .filter((row) => row.monthlyTotals.slice(startMonth - 1, endMonth).some(Number.isFinite))
+}
+
+export function summarizeRainfallClimatePeriod(
+  summaries: RainfallEstateSummary[],
+  selectedYear: 'ALL' | number,
+  selectedEstate: string,
+  startMonth: number,
+  endMonth: number,
+) {
+  const scoped = selectedEstate === 'ALL'
+    ? summaries
+    : summaries.filter(({ estateCode }) => estateCode === selectedEstate)
+  const rows = getObservedClimateRows(scoped, selectedYear, startMonth, endMonth)
+  return {
+    ...summarizeClimateRows(rows),
+    selectedEstateRow: selectedEstate === 'ALL' ? undefined : rows[0],
+  }
+}
+
+export function summarizeAnnualRainfallClimateComposition(
+  summaries: RainfallEstateSummary[],
+  selectedYear: 'ALL' | number,
+  startMonth: number,
+  endMonth: number,
+) {
+  const years = selectedYear === 'ALL'
+    ? [...new Set(summaries.map(({ year }) => year))].sort((a, b) => a - b)
+    : [selectedYear]
+  return years.map((year) => {
+    const rows = getObservedClimateRows(summaries, year, startMonth, endMonth)
+    return { year, ...summarizeClimateRows(rows) }
+  }).filter((bucket) => bucket.totalEstates > 0)
 }
 
 export function pickDefaultDrawerYearForMonth(

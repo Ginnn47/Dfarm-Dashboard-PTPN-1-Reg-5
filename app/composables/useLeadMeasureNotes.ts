@@ -136,7 +136,7 @@ export function useLeadMeasureNotes(options: LeadMeasureNotesOptions) {
     rememberDraft(oldKey)
     if (options.viewMode.value === 'daily') void loadDailyNote()
     else void loadMonthlyNotes()
-  }, { immediate: true })
+  }, { immediate: !import.meta.server && typeof window !== 'undefined' })
 
   return {
     noteContent,

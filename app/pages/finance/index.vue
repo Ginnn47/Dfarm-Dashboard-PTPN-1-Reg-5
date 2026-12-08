@@ -9,7 +9,7 @@ import type { AnalysisRangeSelection } from '~/components/dashboard/reusable/Ana
 import FinanceSectionNavigation from '~/components/dashboard/finance/FinanceSectionNavigation.vue'
 import FinanceSectionSetting from '~/components/dashboard/finance/FinanceSectionSetting.vue'
 import { DEFAULT_FINANCE_FILTERS, FINANCE_COMMODITIES, FINANCE_MONTHS, useFinanceDashboard, type FinanceFilters, type FinanceSection } from '~/composables/useFinanceDashboard'
-import type { FinanceSummaryData } from '../../../shared/api/finance.ts'
+import { FINANCE_MAX_CUTOFF_MONTH, type FinanceSummaryData } from '../../../shared/api/finance.ts'
 
 useHead({ title: 'Finance | DFARM' })
 
@@ -42,9 +42,10 @@ const lastEstateOptions = ref<FinanceSummaryData['estateOptions']>([])
 const lastAvailableMonths = ref<number[]>([])
 const estateOptions = computed(() => summary.value?.data.payload.estateOptions ?? lastEstateOptions.value)
 const availableMonths = computed(() => summary.value?.meta.reportingPeriod.completeness.availableMonths ?? lastAvailableMonths.value)
+const defaultCutOffPeriod = FINANCE_MAX_CUTOFF_MONTH
 const rangeLabel = (filter: FinanceFilters) => `${filter.rangePreset === 'ytd' ? 'YTD' : filter.rangePreset === 'custom' ? 'Kustom' : filter.rangePreset.replace('sem', 'Sem ').toUpperCase()} (${FINANCE_MONTHS[filter.rangeStart - 1]}–${FINANCE_MONTHS[filter.rangeEnd - 1]})`
 const financeFilterFields = computed<FilterField[]>(() => [
-  { id: 'period', kind: 'dropdown', label: 'Periode Cut-off', value: String(selectedFilters.value.period), options: FINANCE_MONTHS.map((label, index) => ({ value: String(index + 1), label: `Bulan ${index + 1} (${label})`, disabled: availableMonths.value.length > 0 && !availableMonths.value.includes(index + 1) })) },
+  { id: 'period', kind: 'dropdown', label: 'Periode Cut-off', value: String(selectedFilters.value.period), options: FINANCE_MONTHS.slice(0, defaultCutOffPeriod).map((label, index) => ({ value: String(index + 1), label: `Bulan ${index + 1} (${label})`, disabled: index + 1 !== defaultCutOffPeriod && availableMonths.value.length > 0 && !availableMonths.value.includes(index + 1) })) },
   { id: 'range', kind: 'range', label: 'Rentang Analisis', preset: selectedFilters.value.rangePreset, startMonth: selectedFilters.value.rangeStart, endMonth: selectedFilters.value.rangeEnd, maxMonth: selectedFilters.value.period },
   { id: 'commodity', kind: 'dropdown', label: 'Komoditas', value: selectedFilters.value.commodity, options: FINANCE_COMMODITIES },
   { id: 'estate', kind: 'dropdown', label: 'Kebun', value: selectedFilters.value.estate, disabled: !estateOptions.value.length, options: [{ value: 'all', label: 'Semua Kebun' }, ...estateOptions.value.filter((option) => selectedFilters.value.commodity === 'all' || option.commodities.includes(selectedFilters.value.commodity)).map((option) => ({ value: option.estateCode, label: option.estateName }))] },
@@ -52,10 +53,10 @@ const financeFilterFields = computed<FilterField[]>(() => [
 const financeFilterChips = computed<FilterChip[]>(() => [
   ...(selectedFilters.value.commodity !== 'all' ? [{ id: 'commodity', label: 'Komoditas', value: FINANCE_COMMODITIES.find((option) => option.value === selectedFilters.value.commodity)?.label ?? selectedFilters.value.commodity }] : []),
   ...(selectedFilters.value.estate !== 'all' ? [{ id: 'estate', label: 'Kebun', value: estateOptions.value.find((option) => option.estateCode === selectedFilters.value.estate)?.estateName ?? selectedFilters.value.estate }] : []),
-  ...(selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period ? [{ id: 'period', label: 'Cut-off', value: FINANCE_MONTHS[selectedFilters.value.period - 1] ?? '' }] : []),
+  ...(selectedFilters.value.period !== defaultCutOffPeriod ? [{ id: 'period', label: 'Cut-off', value: FINANCE_MONTHS[selectedFilters.value.period - 1] ?? '' }] : []),
   ...(selectedFilters.value.rangeStart !== 1 || selectedFilters.value.rangeEnd !== selectedFilters.value.period ? [{ id: 'range', label: 'Rentang Analisis', value: rangeLabel(selectedFilters.value) }] : []),
 ])
-const hasFinanceFilters = computed(() => selectedFilters.value.period !== DEFAULT_FINANCE_FILTERS.period || selectedFilters.value.rangeStart !== 1 || selectedFilters.value.rangeEnd !== selectedFilters.value.period || selectedFilters.value.commodity !== 'all' || selectedFilters.value.estate !== 'all')
+const hasFinanceFilters = computed(() => selectedFilters.value.period !== defaultCutOffPeriod || selectedFilters.value.rangeStart !== 1 || selectedFilters.value.rangeEnd !== selectedFilters.value.period || selectedFilters.value.commodity !== 'all' || selectedFilters.value.estate !== 'all')
 const filterStatus = computed(() => {
   const current = `Cut-off: ${FINANCE_MONTHS[appliedFilters.value.period - 1]} 2026 · ${rangeLabel(appliedFilters.value)}`
   if (activeError.value && summary.value) return `${current} · Pembaruan gagal; data sebelumnya ditampilkan`
@@ -64,7 +65,9 @@ const filterStatus = computed(() => {
 function changeFinanceFilter(id: string, value: string) {
   const next = { ...selectedFilters.value }
   if (id === 'period') {
-    next.period = Number(value)
+    const period = Number(value)
+    if (!Number.isInteger(period) || period < 1 || period > defaultCutOffPeriod) return
+    next.period = period
     if (next.rangePreset === 'ytd') next.rangeEnd = next.period
     else if (next.rangeEnd > next.period) {
       next.rangeEnd = next.period
@@ -83,7 +86,9 @@ function changeFinanceRange(id: string, value: AnalysisRangeSelection) {
   updateFilters({ ...selectedFilters.value, rangePreset: value.preset, rangeStart: value.startMonth, rangeEnd: value.endMonth })
 }
 function removeFinanceChip(id: string) {
-  if (id === 'period') updateFilters({ ...selectedFilters.value, period: DEFAULT_FINANCE_FILTERS.period, rangePreset: 'ytd', rangeStart: 1, rangeEnd: DEFAULT_FINANCE_FILTERS.period })
+  if (id === 'period') {
+    updateFilters({ ...selectedFilters.value, period: defaultCutOffPeriod, rangePreset: 'ytd', rangeStart: 1, rangeEnd: defaultCutOffPeriod })
+  }
   else if (id === 'range') updateFilters({ ...selectedFilters.value, rangePreset: 'ytd', rangeStart: 1, rangeEnd: selectedFilters.value.period })
   else changeFinanceFilter(id, 'all')
 }
@@ -116,7 +121,11 @@ function updateFilters(next: FinanceFilters) {
 }
 
 function resetFilters() {
-  updateFilters({ ...DEFAULT_FINANCE_FILTERS })
+  updateFilters({
+    ...DEFAULT_FINANCE_FILTERS,
+    period: defaultCutOffPeriod,
+    rangeEnd: defaultCutOffPeriod,
+  })
 }
 
 function setSection(section: FinanceSection) {

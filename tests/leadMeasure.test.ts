@@ -705,3 +705,70 @@ test('Lead Measure Test 27: Interactive chart point clicking on any metric line 
   selectedMonth.value = 9
   selectedDay.value = null
 })
+
+test('Lead Measure Test 28: Defaults to daily view and auto-aligns to latest month (December) after remote load', async () => {
+  const store = useLeadMeasureStore()
+  store.resetLeadMeasureData(false)
+
+  const { viewMode, selectedMonth, activePeriodIndex } = useLeadMeasureData()
+  assert.equal(viewMode.value, 'daily', 'Dashboard must default to daily view mode')
+  assert.equal(selectedMonth.value, 9, 'With mock data (daily up to Sep), initial focus month is 9')
+
+  const decDataset = {
+    schemaVersion: '1.0' as const,
+    reportingYear: 2026,
+    availableYears: [2026],
+    availableMonths: [
+      { monthIndex: 11, monthKey: '2026-11', monthLabel: 'Nov', isAuthoritativeAverage: true, hasDailyObservations: true, dailyCount: 30 },
+      { monthIndex: 12, monthKey: '2026-12', monthLabel: 'Des', isAuthoritativeAverage: false, hasDailyObservations: true, dailyCount: 6 },
+    ],
+    metadata: { parsedAt: new Date().toISOString(), source: 'excel' as const, sheetCount: 25, authoritativeSheet: 'EvaProKebun Des26  ' },
+    estates: [{ estateId: 'pasewaran', estateName: 'Pasewaran' }],
+    observations: [
+      {
+        id: 'ALL-production_achievement_pct-2026-12-06-daily',
+        estateId: 'ALL',
+        estateName: 'PTPN 1 Reg 5',
+        reportingYear: 2026,
+        metricCode: 'production_achievement_pct' as const,
+        periodType: 'daily' as const,
+        periodKey: '2026-12-06',
+        periodIndex: 6,
+        periodLabel: '6 Des',
+        value: 88,
+        unit: '%',
+        measurementBasis: 'working_day' as const,
+        sourceSheet: 'Master Prod Des26 ',
+        dataStatus: 'valid' as const,
+      },
+    ],
+    validationIssues: [],
+  }
+
+  ;(globalThis as any).$fetch = async () => ({
+    apiVersion: 'v1',
+    requestId: 'req_dec',
+    data: {
+      source: {
+        id: 'google-sheets',
+        type: 'remote',
+        selection: 'google-sheets',
+        connectionStatus: 'available',
+        validationStatus: 'valid',
+        freshness: { status: 'current', retrievedAt: new Date().toISOString(), sourceUpdatedAt: null },
+      },
+      dataset: decDataset,
+      validation: { status: 'valid', estateCount: 1, observationCount: 1, discrepancyCount: 0, warningCount: 0 },
+    },
+    meta: { estateCount: 1, observationCount: 1, generatedAt: new Date().toISOString() },
+  })
+
+  await store.loadRemoteLeadMeasureData()
+  await Promise.resolve()
+
+  assert.equal(viewMode.value, 'daily', 'View mode must remain daily after remote load')
+  assert.equal(selectedMonth.value, 12, 'Focus month must auto-align to latest daily month (December)')
+  assert.equal(activePeriodIndex.value, 6, 'Active day must align to latest valid day in December')
+
+  store.resetLeadMeasureData(false)
+})

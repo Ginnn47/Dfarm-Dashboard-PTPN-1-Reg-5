@@ -61,6 +61,9 @@ function parseQuery(event: H3Event): ProductionDashboardQuery {
 }
 
 function errorResponse(error: unknown, id: string): ProductionDashboardErrorResponse {
+  if (!(error instanceof ProductionApiError) || error.code === 'INTERNAL_ERROR') {
+    console.error(`[Production API] Request ${id} failed`, error)
+  }
   const apiError = error instanceof ProductionApiError
     ? error
     : new ProductionApiError('INTERNAL_ERROR', 'Terjadi kesalahan internal pada layanan Production.', { statusCode: 500 })

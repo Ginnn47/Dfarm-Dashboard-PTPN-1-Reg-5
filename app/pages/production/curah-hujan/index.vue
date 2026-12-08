@@ -24,10 +24,12 @@ import RainfallMonthlyMatrix from '~/components/dashboard/rainfall/RainfallMonth
 import { useRainfallDashboard } from '~/composables/useRainfallDashboard'
 import { useDashboardEntranceAnimation } from '~/composables/useDashboardEntranceAnimation'
 import {
+  buildTopMonthlyRainfallHighlights,
   formatDateIndoShort,
   formatRainfallNumber,
   formatRainfallRangeCaption,
   getBmkgVisualMeta,
+  summarizeRainfallClimatePeriod,
 } from '~/utils/rainfallPresentation'
 
 definePageMeta({
@@ -41,11 +43,15 @@ const {
   selectedEstate,
   agregasi,
   dashboardData,
+  rankedEstateOverviews,
+  quadrantEstateOverviews,
   dashboardMeta,
   availableYears,
   availableEstates,
+  dailyAnalytics,
   activeSourceId,
   isLoading,
+  isApplyingFilters,
   isError,
   sourceError,
   isCustomLocalData,
@@ -55,6 +61,7 @@ const {
 
 const pageContainer = ref<HTMLElement | null>(null)
 const rangePreset = ref<AnalysisRangePreset>('ytd')
+const initialLoading = computed(() => isLoading.value && !dashboardData.value)
 
 useDashboardEntranceAnimation(pageContainer, {
   isReady: computed(() => !isLoading.value && Boolean(dashboardData.value)),
@@ -82,23 +89,39 @@ const headerSourceDetail = computed(() => {
 const headerSourceTone = computed<'success' | 'warning' | 'error' | 'neutral'>(() => {
   if (activeSourceId.value !== 'google-sheets') return 'neutral'
   if (isError.value) return 'error'
-  if (isLoading.value) return 'warning'
   return dashboardData.value ? 'success' : 'warning'
 })
 
-const selectedEstateLabel = computed<string | null>(() => {
-  if (selectedEstate.value === 'ALL') return null
-  const found = availableEstates.value.find((e) => e.estateCode === selectedEstate.value)
-  return found ? `${found.estateName} (${found.estateCode})` : selectedEstate.value
+function estateLabel(code: string): string | null {
+  if (code === 'ALL') return null
+  const found = availableEstates.value.find((e) => e.estateCode === code)
+  return found ? `${found.estateName} (${found.estateCode})` : code
+}
+
+const selectedEstateLabel = computed(() => estateLabel(selectedEstate.value))
+
+const displayedFilters = computed(() => {
+  const applied = dashboardMeta.value?.appliedFilters
+  return {
+    year: applied ? applied.tahun ?? 'ALL' as const : selectedYear.value,
+    estate: applied ? applied.kebun ?? 'ALL' : selectedEstate.value,
+    startMonth: applied?.bulanAwal ?? bulanAwal.value,
+    endMonth: applied?.bulanAkhir ?? bulanAkhir.value,
+    agregasi: applied?.agregasi ?? agregasi.value,
+  }
 })
+const displayedEstateLabel = computed(() => estateLabel(displayedFilters.value.estate))
+const displayedRangeCaption = computed(() =>
+  formatRainfallRangeCaption(displayedFilters.value.startMonth, displayedFilters.value.endMonth),
+)
 
 const activeRangeCaption = computed(() =>
   formatRainfallRangeCaption(bulanAwal.value, bulanAkhir.value),
 )
 
 const activeYearCaption = computed(() => {
-  if (selectedYear.value !== 'ALL') return String(selectedYear.value)
-  const years = availableYears.value
+  if (displayedFilters.value.year !== 'ALL') return String(displayedFilters.value.year)
+  const years = dashboardData.value?.source.yearsLoaded ?? availableYears.value
   if (years.length >= 2) {
     const sorted = [...years].sort((a, b) => a - b)
     return `Semua Tahun (${sorted[0]}–${sorted[sorted.length - 1]})`
@@ -219,14 +242,28 @@ function handleResetAll() {
   resetFilters()
 }
 
+const topMonthlyPeaks = computed(() => {
+  const { year, estate, startMonth, endMonth } = displayedFilters.value
+  return buildTopMonthlyRainfallHighlights({
+    estateSummaries: dashboardData.value?.estateSummaries ?? [],
+    selectedEstate: estate,
+    selectedYear: year,
+    bulanAwal: startMonth,
+    bulanAkhir: endMonth,
+  })
+})
+
 const kpiItems = computed<MetricCardItem[]>(() => {
-  const kpi = dashboardData.value?.kpi
-  if (!kpi) return []
+  const data = dashboardData.value
+  if (!data) return []
+  const { kpi } = data
+  const hasDailyObservations = data.climateDailyBmkg.totalValidDays > 0
+  const { year, estate, startMonth, endMonth } = displayedFilters.value
 
   const rainfallLabel =
-    selectedEstate.value !== 'ALL'
+    displayedFilters.value.estate !== 'ALL'
       ? 'Total Curah Hujan'
-      : agregasi.value === 'max'
+      : displayedFilters.value.agregasi === 'max'
         ? 'Puncak Curah Hujan'
         : 'Rata-rata Curah Hujan'
 
@@ -235,7 +272,20 @@ const kpiItems = computed<MetricCardItem[]>(() => {
     ? `${kpi.maxDailyEstate} (${formatDateIndoShort(kpi.maxDailyDateIso)})${peakBmkg ? ` · ${peakBmkg.shortLabel}` : ''}`
     : 'Belum ada puncak harian teramati'
 
-  const qText = kpi.schmidtQ !== null ? `${formatRainfallNumber(kpi.schmidtQ, 1)}%` : '—'
+  const climate = summarizeRainfallClimatePeriod(data.estateSummaries, year, estate, startMonth, endMonth)
+  const { leadingTypes, selectedEstateRow } = climate
+  const leadingLabel = leadingTypes.length ? `Tipe ${leadingTypes.join(' / ')}` : undefined
+  const leadingType = leadingTypes[0]
+  const monthlyPeakMm = topMonthlyPeaks.value[0]?.rainfallMm ?? null
+  let climateContext = climate.totalEstates > 0
+    ? 'Tipe iklim belum terklasifikasi'
+    : 'Belum ada catatan bulanan'
+  if (selectedEstateRow && selectedEstateRow.schmidtQ !== null) {
+    climateContext = `${selectedEstateRow.climateLabel} · Q = ${formatRainfallNumber(selectedEstateRow.schmidtQ, 1)}%`
+  } else if (estate === 'ALL' && leadingType) {
+    const count = climate.counts[leadingType]
+    climateContext = `${leadingTypes.length > 1 ? 'Seri · masing-masing' : 'Tipe terbanyak ·'} ${count} dari ${climate.totalEstates} kebun teramati`
+  }
 
   return [
     {
@@ -248,7 +298,7 @@ const kpiItems = computed<MetricCardItem[]>(() => {
       iconColor: 'text-emerald-700',
       tone: 'sky',
       customFormatter: (v: number) => formatRainfallNumber(v, 1),
-      context: `${activeRangeCaption.value} · ${activeYearCaption.value}`,
+      context: `${displayedRangeCaption.value} · ${activeYearCaption.value}`,
     },
     {
       id: 'rainy-days',
@@ -260,7 +310,9 @@ const kpiItems = computed<MetricCardItem[]>(() => {
       iconColor: 'text-emerald-700',
       tone: 'emerald',
       customFormatter: (v: number) => formatRainfallNumber(v, 1),
-      context: `${formatRainfallNumber(kpi.rainyDaySharePct, 1)}% dari hari teramati`,
+      context: hasDailyObservations
+        ? `${formatRainfallNumber(kpi.rainyDaySharePct, 1)}% dari hari teramati`
+        : `Rekap HH bulanan · ${activeYearCaption.value}`,
     },
     {
       id: 'rainfall-intensity',
@@ -276,26 +328,27 @@ const kpiItems = computed<MetricCardItem[]>(() => {
       context: 'Rata-rata volume per hari hujan',
     },
     {
-      id: 'max-daily',
-      label: 'Puncak Harian Max',
-      value: kpi.maxDailyMm,
-      unit: 'mm/hr',
+      id: 'rainfall-peak',
+      label: hasDailyObservations ? 'Puncak Harian Maks' : 'Puncak Bulanan Maks',
+      value: hasDailyObservations ? kpi.maxDailyMm : monthlyPeakMm,
+      unit: hasDailyObservations ? 'mm/hari' : monthlyPeakMm !== null ? 'mm' : undefined,
       icon: Alert02Icon,
       accent: 'border-t-rose-600',
       iconColor: 'text-emerald-700',
       tone: 'emerald',
       customFormatter: (v: number) => formatRainfallNumber(v, 1),
-      context: peakContext,
+      context: hasDailyObservations ? peakContext : monthlyPeakMm === null ? 'Belum ada data bulanan' : undefined,
     },
     {
       id: 'climate-type',
       label: 'Klasifikasi Iklim',
-      value: `Tipe ${kpi.climateType}`,
+      value: leadingTypes.length > 3 ? `Seri ${leadingTypes.length} tipe` : leadingLabel ?? 'N/A',
+      valueTitle: leadingLabel,
       icon: SunCloud01Icon,
       accent: 'border-t-amber-600',
       iconColor: 'text-emerald-700',
       tone: 'emerald',
-      context: `${kpi.climateLabel} · Q = ${qText} · ${kpi.reportingEstatesCount}/${kpi.totalEstatesCount} kebun`,
+      context: climateContext,
     },
   ]
 })
@@ -304,18 +357,21 @@ const streamSourceLabel = computed(() =>
   activeSourceId.value === 'google-sheets' ? 'Google Sheets' : 'Development Data',
 )
 
+const alertMonthlyYears = computed(() => [...new Set(
+  dashboardData.value?.estateSummaries.filter(({ monthsReported }) => monthsReported > 0).map(({ year }) => year),
+)].sort((a, b) => a - b))
+
 const sorotanScopeBadge = computed(() => {
-  if (selectedEstateLabel.value) {
-    return selectedYear.value === 'ALL'
-      ? `${selectedEstate.value} · Semua Thn`
-      : `${selectedEstate.value} · ${selectedYear.value}`
+  const { year, estate } = displayedFilters.value
+  if (estate !== 'ALL') {
+    return year === 'ALL' ? `${estate} · Semua Thn` : `${estate} · ${year}`
   }
-  return selectedYear.value === 'ALL' ? 'Semua Tahun' : String(selectedYear.value)
+  return year === 'ALL' ? 'Semua Tahun' : String(year)
 })
 </script>
 
 <template>
-  <main ref="pageContainer" class="space-y-6 pb-12">
+  <main ref="pageContainer" class="relative space-y-6 pb-12">
     <!-- HEADER GLOBAL -->
     <HeaderGlobal
       data-animate-section
@@ -327,22 +383,38 @@ const sorotanScopeBadge = computed(() => {
       :source-name="headerSourceName"
       :source-detail="headerSourceDetail"
       :source-tone="headerSourceTone"
-      :source-loading="isLoading"
       :updated-at="dashboardMeta?.generatedAt ?? null"
     />
 
-    <!-- INITIAL REMOTE LOADING STATE -->
     <DataLoadingState
-      v-if="activeSourceId === 'google-sheets' && isLoading && !dashboardData"
+      v-if="initialLoading"
       status="loading"
-      title="Memuat Data Rainfall"
-      description="Dashboard sedang mengambil data curah hujan harian tervalidasi dari Google Sheets melalui backend Nitro."
+      title="Memuat Data Curah Hujan"
+      description="Dashboard sedang mengambil data curah hujan tervalidasi dari Google Sheets melalui backend Nitro."
       badge-text="Google Sheets · Memuat data..."
+    />
+
+    <FilterGlobal
+      v-else
+      data-animate-section
+      tone="emerald"
+      :columns="4"
+      :fields="filterFields"
+      :chips="filterChips"
+      :status-text="filterStatusText"
+      :status-loading="isApplyingFilters"
+      status-loading-text="Menerapkan filter"
+      progress-placement="footer"
+      :show-reset="hasActiveFilters"
+      @change="handleFilterChange"
+      @range-change="handleRangeChange"
+      @remove-chip="handleRemoveChip"
+      @reset="handleResetAll"
     />
 
     <!-- HONEST REMOTE ERROR STATE (ZERO SILENT FALLBACK) -->
     <DataLoadingState
-      v-else-if="activeSourceId === 'google-sheets' && isError && !dashboardData"
+      v-if="activeSourceId === 'google-sheets' && isError && !dashboardData"
       status="error"
       title="Data Rainfall Gagal Dimuat"
       :description="sourceError || 'Respons sumber Google Sheets Curah Hujan tidak dapat diproses.\nPeriksa koneksi, izin akses, atau coba muat ulang data.'"
@@ -355,25 +427,7 @@ const sorotanScopeBadge = computed(() => {
     />
 
     <!-- UNIFIED V6.3 SINGLE-PAGE DASHBOARD (ALL 4 LAYERS CONTINUOUSLY VISIBLE) -->
-    <template v-else-if="dashboardData">
-      <!-- ONE SINGLE FILTER GLOBAL BAR -->
-      <FilterGlobal
-        data-animate-section
-        tone="emerald"
-        :columns="4"
-        :fields="filterFields"
-        :chips="filterChips"
-        :status-text="filterStatusText"
-        :status-loading="isLoading"
-        status-loading-text="Menyelaraskan data..."
-        progress-placement="footer"
-        :show-reset="hasActiveFilters"
-        @change="handleFilterChange"
-        @range-change="handleRangeChange"
-        @remove-chip="handleRemoveChip"
-        @reset="handleResetAll"
-      />
-
+    <UApp v-else-if="dashboardData" :toaster="null">
       <!-- 5 KPI CARDS -->
       <section data-animate-section aria-labelledby="rainfall-kpi-heading">
         <div class="mb-3.5 flex flex-wrap items-end justify-between gap-2">
@@ -384,18 +438,20 @@ const sorotanScopeBadge = computed(() => {
             </h2>
           </div>
           <p class="text-xs font-medium text-slate-500">
-            Rentang: <strong class="text-slate-700">{{ activeRangeCaption }}</strong> · {{ activeYearCaption }}
-            <template v-if="selectedEstateLabel"> · Fokus: <strong class="text-emerald-700">{{ selectedEstateLabel }}</strong></template>
+            Rentang: <strong class="text-slate-700">{{ displayedRangeCaption }}</strong> · {{ activeYearCaption }}
+            <template v-if="displayedEstateLabel"> · Fokus: <strong class="text-emerald-700">{{ displayedEstateLabel }}</strong></template>
           </p>
         </div>
-        <MetricCardGrid :items="kpiItems" aria-label="Ringkasan KPI Rainfall" />
+        <MetricCardGrid :items="kpiItems" ariaLabel="Ringkasan KPI Rainfall" />
       </section>
 
-      <!-- RAINFALL ALERT STREAM (DARK BOTANICAL TICKER) -->
+      <!-- RAINFALL ALERT STREAM -->
       <div data-animate-section>
         <RainfallAlertStream
           :alerts="dashboardData.alerts"
           :source-label="streamSourceLabel"
+          :daily-years="dailyAnalytics.coverageYears"
+          :monthly-years="alertMonthlyYears"
         />
       </div>
 
@@ -404,9 +460,9 @@ const sorotanScopeBadge = computed(() => {
         <div class="xl:col-span-8 min-w-0">
           <RainfallMonthlyTrendChart
             :series="dashboardData.monthlySeries"
-            :selected-year="selectedYear"
-            :selected-estate-label="selectedEstateLabel"
-            :agregasi="agregasi"
+            :selected-year="displayedFilters.year"
+            :selected-estate-label="displayedEstateLabel"
+            :agregasi="displayedFilters.agregasi"
             :source-footer="headerSourceDetail"
           />
         </div>
@@ -414,12 +470,8 @@ const sorotanScopeBadge = computed(() => {
           <RainfallAnalysisHighlightCard
             :highlights="dashboardData.highlights"
             :polar-series="dashboardData.polarSeries"
-            :estate-summaries="dashboardData.estateSummaries"
-            :daily-buckets="dashboardData.dailyBuckets"
-            :selected-estate="selectedEstate"
-            :selected-year="selectedYear"
-            :bulan-awal="bulanAwal"
-            :bulan-akhir="bulanAkhir"
+            :monthly-peaks="topMonthlyPeaks"
+            :selected-estate="displayedFilters.estate"
             :scope-badge="sorotanScopeBadge"
           />
         </div>
@@ -427,24 +479,32 @@ const sorotanScopeBadge = computed(() => {
 
       <!-- LAYER 2: ANALYTICAL PAIR (50% | 50%) -->
       <section data-animate-section class="grid grid-cols-1 gap-6 lg:grid-cols-2 items-stretch">
-        <RainfallClimateDonutCard
-          :climate-monthly="dashboardData.climateMonthly"
-          :climate-daily-bmkg="dashboardData.climateDailyBmkg"
-        />
+        <div class="min-w-0">
+          <RainfallClimateDonutCard
+            :climate-monthly="dashboardData.climateMonthly"
+            :climate-daily-bmkg="dashboardData.climateDailyBmkg"
+            :estate-summaries="dashboardData.estateSummaries"
+            :daily-available="dailyAnalytics.available"
+            :selected-year="displayedFilters.year"
+            :selected-estate="displayedFilters.estate"
+            :bulan-awal="displayedFilters.startMonth"
+            :bulan-akhir="displayedFilters.endMonth"
+          />
+        </div>
         <RainfallIntensityQuadrantChart
-          :quadrant-estates="dashboardData.quadrantEstates"
-          :selected-estate="selectedEstate"
-          :selected-year="selectedYear"
-          :bulan-awal="bulanAwal"
-          :bulan-akhir="bulanAkhir"
+          :quadrant-estates="quadrantEstateOverviews"
+          :selected-estate="displayedFilters.estate"
+          :selected-year="displayedFilters.year"
+          :bulan-awal="displayedFilters.startMonth"
+          :bulan-akhir="displayedFilters.endMonth"
         />
       </section>
 
       <!-- LAYER 3: FULL-WIDTH ESTATE RANKING -->
       <section data-animate-section>
         <RainfallEstateRankingChart
-          :estate-summaries="dashboardData.estateSummaries"
-          :selected-year="selectedYear"
+          :estate-summaries="rankedEstateOverviews"
+          :selected-year="displayedFilters.year"
         />
       </section>
 
@@ -453,11 +513,14 @@ const sorotanScopeBadge = computed(() => {
         <RainfallMonthlyMatrix
           :estate-summaries="dashboardData.estateSummaries"
           :daily-buckets="dashboardData.dailyBuckets"
-          :selected-year="selectedYear"
-          :bulan-awal="bulanAwal"
-          :bulan-akhir="bulanAkhir"
+          :selected-year="displayedFilters.year"
+          :bulan-awal="displayedFilters.startMonth"
+          :bulan-akhir="displayedFilters.endMonth"
+          :daily-available="dailyAnalytics.available"
+          :daily-available-years="dailyAnalytics.coverageYears"
+          :historical-years="dailyAnalytics.historicalYears"
         />
       </section>
-    </template>
+    </UApp>
   </main>
 </template>

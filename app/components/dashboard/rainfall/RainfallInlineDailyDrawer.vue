@@ -35,21 +35,26 @@ const props = defineProps<{
   summary: RainfallEstateSummary
   month: number
   dailyBuckets: Record<string, RainfallDailyMonthBucket>
-  trackedYears?: number[]
+  dailyYears: number[]
+  historicalYears: number[]
 }>()
 
 const emit = defineEmits<{
   close: []
   selectMonth: [month: number]
-  selectYear: [year: number]
 }>()
 
-const effectiveTrackedYears = computed<number[]>(() => {
-  if (props.trackedYears && props.trackedYears.length > 0) {
-    return props.trackedYears
-  }
-  return [props.summary.year]
-})
+function formatCoverageYears(years: number[]): string {
+  const sorted = [...new Set(years)].sort((a, b) => a - b)
+  const first = sorted[0]
+  const last = sorted.at(-1)
+  return first !== undefined && last !== undefined && last > first && last - first + 1 === sorted.length
+    ? `${first}–${last}`
+    : sorted.join(', ')
+}
+
+const dailyCoverageLabel = computed(() => formatCoverageYears(props.dailyYears) || String(props.summary.year))
+const historicalCoverageLabel = computed(() => formatCoverageYears(props.historicalYears))
 
 const activeTab = ref<DrawerTab>('hydrograph')
 const calendarScope = ref<CalendarScope>('month')
@@ -441,42 +446,10 @@ function downloadCsv() {
             Tipe {{ summary.climateType }} · {{ summary.climateLabel }}
           </span>
 
-          <!-- Explicit Tracked-Year Explanation Badge / Multi-Year Switch -->
-          <div
-            v-if="effectiveTrackedYears.length > 1"
-            class="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50/90 py-0.5 pl-2.5 pr-1 text-[11px] font-bold text-sky-800"
-          >
-            <span>Tahun Pencatatan:</span>
-            <div
-              class="inline-flex rounded-full bg-white p-0.5 shadow-2xs"
-              role="group"
-              aria-label="Pilih tahun pencatatan kebun"
-            >
-              <button
-                v-for="yr in effectiveTrackedYears"
-                :key="yr"
-                type="button"
-                class="rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tabular-nums transition-colors cursor-pointer"
-                :class="
-                  yr === summary.year
-                    ? 'bg-sky-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                "
-                :aria-pressed="yr === summary.year"
-                @click="emit('selectYear', yr)"
-              >
-                {{ yr }}
-              </button>
-            </div>
-          </div>
-          <span
-            v-else
-            class="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800"
-          >
-            <HugeiconsIcon :icon="Calendar03Icon" :size="12" aria-hidden="true" />
-            <span>Data Tercatat: Tahun {{ summary.year }}</span>
-          </span>
         </div>
+        <p class="text-xs font-semibold text-sky-800">
+          Data harian {{ dailyCoverageLabel }}<template v-if="historicalCoverageLabel"> · Tambahan data bulanan {{ historicalCoverageLabel }}</template>
+        </p>
         <p class="text-xs text-slate-500">
           Klik sel angka bulan lain (Jan–Des) tepat pada baris <strong>{{ summary.estateName }}</strong> di atas untuk berpindah bulan secara instan.
         </p>

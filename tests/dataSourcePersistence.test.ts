@@ -32,7 +32,7 @@ function createMockStorage(initialData: Record<string, string> = {}) {
   }
 }
 
-test('Persistence 1: Fresh install defaults to development without throwing', () => {
+test('Persistence 1: Fresh install defaults to Google Sheets without throwing', () => {
   const mockStorage = createMockStorage()
   ;(globalThis as any).window = { localStorage: mockStorage }
 
@@ -44,7 +44,7 @@ test('Persistence 1: Fresh install defaults to development without throwing', ()
 
   const { activeSourceId, activeSource } = useDataSource()
   assert.equal(activeSourceId.value, DEFAULT_SOURCE_ID)
-  assert.equal(activeSource.value.meta.id, 'development')
+  assert.equal(activeSource.value.meta.id, 'google-sheets')
 })
 
 test('Persistence 2: Explicit source selection persists to storage (google-sheets)', () => {
@@ -183,7 +183,7 @@ test('Persistence 7: Inaccessible/restricted localStorage (SecurityError / Incog
   })
 
   const { activeSourceId, setActiveSource } = useDataSource()
-  assert.equal(activeSourceId.value, 'development')
+  assert.equal(activeSourceId.value, 'google-sheets')
 
   assert.doesNotThrow(() => {
     setActiveSource('google-sheets')
@@ -238,9 +238,9 @@ test('Persistence 10: Multi-dashboard shared reactivity across multiple useDataS
   // Simulate Component C (e.g. Lead Measure Dashboard)
   const consumerC = useDataSource()
 
-  assert.equal(consumerA.activeSourceId.value, 'development')
-  assert.equal(consumerB.activeSourceId.value, 'development')
-  assert.equal(consumerC.activeSourceId.value, 'development')
+  assert.equal(consumerA.activeSourceId.value, 'google-sheets')
+  assert.equal(consumerB.activeSourceId.value, 'google-sheets')
+  assert.equal(consumerC.activeSourceId.value, 'google-sheets')
 
   // User clicks Google Sheets in Component A
   consumerA.setActiveSource('google-sheets')
@@ -251,13 +251,13 @@ test('Persistence 10: Multi-dashboard shared reactivity across multiple useDataS
   assert.equal(consumerC.activeSourceId.value, 'google-sheets')
   assert.equal(mockStorage.getItem(DATA_SOURCE_STORAGE_KEY), 'google-sheets')
 
-  // User switches back to development in Component B
-  consumerB.setActiveSource('development')
+  // A retired source selection must be rejected in every consumer
+  assert.equal(consumerB.setActiveSource('development'), false)
 
-  assert.equal(consumerA.activeSourceId.value, 'development')
-  assert.equal(consumerB.activeSourceId.value, 'development')
-  assert.equal(consumerC.activeSourceId.value, 'development')
-  assert.equal(mockStorage.getItem(DATA_SOURCE_STORAGE_KEY), 'development')
+  assert.equal(consumerA.activeSourceId.value, 'google-sheets')
+  assert.equal(consumerB.activeSourceId.value, 'google-sheets')
+  assert.equal(consumerC.activeSourceId.value, 'google-sheets')
+  assert.equal(mockStorage.getItem(DATA_SOURCE_STORAGE_KEY), 'google-sheets')
 })
 
 test('Persistence 11: Security check - Storage never stores credentials, tokens, or spreadsheet IDs', () => {

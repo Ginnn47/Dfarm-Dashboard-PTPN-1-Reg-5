@@ -236,11 +236,11 @@ const varianceNominal = computed(() => {
 })
 
 const totalAllTransactionsCost = computed(() => {
-  return props.transactions.reduce((sum, t) => sum + t.actualCost, 0) || 1
+  return props.transactions.reduce((sum, t) => sum + t.actualCost, 0)
 })
 
 const projectSharePercent = computed(() => {
-  return (projectSummary.value.totalCost / totalAllTransactionsCost.value) * 100
+  return totalAllTransactionsCost.value > 0 ? (projectSummary.value.totalCost / totalAllTransactionsCost.value) * 100 : 0
 })
 
 const budgetBadgeStyle = computed(() => {
@@ -393,13 +393,13 @@ const selectedWbsInfo = computed(() => {
 // Unified Inspector Data (Macro Group vs Micro Child WBS)
 const activeInspectorData = computed(() => {
   const isGroup = selectionType.value === 'group'
-  const projectTotal = projectSummary.value.totalCost || 1
+  const projectTotal = projectSummary.value.totalCost
 
   if (isGroup && activeGroup.value) {
     const grp = activeGroup.value
     const txs = projectTxList.value.filter((tx) => getWbsPrefix(tx) === grp.key)
     const totalCost = grp.totalCost
-    const sharePercent = (totalCost / projectTotal) * 100
+    const sharePercent = projectTotal > 0 ? (totalCost / projectTotal) * 100 : 0
 
     return {
       type: 'group' as const,
@@ -422,7 +422,7 @@ const activeInspectorData = computed(() => {
   const wbs = selectedWbsInfo.value
   const txs = wbs ? projectTxList.value.filter((tx) => tx.wbsElement === wbs.code) : []
   const totalCost = wbs?.totalCost || 0
-  const sharePercent = (totalCost / projectTotal) * 100
+  const sharePercent = projectTotal > 0 ? (totalCost / projectTotal) * 100 : 0
 
   return {
     type: 'wbs' as const,
@@ -934,7 +934,7 @@ function nextTxPage() {
     </div>
 
     <!-- 2. 4 COMPACT OPERATIONAL METRIC CARDS -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+    <div class="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-4 gap-2.5">
       <!-- Card 1: Realisasi SAP -->
       <div class="rounded-xl bg-slate-50/70 p-3.5 border border-slate-100">
         <span class="text-[11px] font-bold text-slate-600 block">Realisasi SAP</span>
@@ -1005,7 +1005,7 @@ function nextTxPage() {
     </div>
 
     <!-- 4. MASTER–DETAIL TWO COLUMNS (Tree WBS on Left, WBS Inspector on Right) -->
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start pt-1">
+    <div class="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-12 items-start pt-1">
       <!-- LEFT COLUMN: Struktur WBS Tree Navigation -->
       <div class="lg:col-span-4 rounded-2xl border border-slate-200/80 bg-white p-3.5 space-y-3 shadow-2xs">
         <!-- Tree Header -->

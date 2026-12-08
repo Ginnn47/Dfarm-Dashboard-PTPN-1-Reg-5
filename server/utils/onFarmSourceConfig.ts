@@ -3,7 +3,7 @@
  *
  * Implements strict, server-side-only validation for the 3 approved sheets:
  * 1. RKAP 2026 ('RKAP 2026'!A1:AT184)
- * 2. ZESTHLE152 ('ZESTHLE152'!A1:V4820)
+ * 2. ZESTHLE152 ('ZESTHLE152'!A1:V or bounded 'ZESTHLE152'!A1:V<row>)
  * 3. Rekap ('Rekap'!A1:AC123)
  *
  * Enforces strict boundaries, deterministic keys, safe error sanitization,
@@ -22,9 +22,9 @@ export interface OnFarmSingleSheetSourceConfig {
   startCol: string
   endCol: string
   startRow: number
-  endRow: number
+  endRow: number | null
   expectedColumns: number
-  expectedRowSpan: number
+  expectedRowSpan: number | null
 }
 
 export interface OnFarmGoogleSourceConfig {
@@ -59,11 +59,12 @@ export interface SheetBoundarySpec {
   sheetName: string
   defaultRange: string
   expectedColumns: number
-  expectedRowSpan: number
+  expectedRowSpan: number | null
   minCol: string
   maxCol: string
   minRow: number
-  maxRow: number
+  maxRow: number | null
+  allowOpenEndedRows?: boolean
 }
 
 export const APPROVED_ON_FARM_SHEET_SPECS: Record<OnFarmSheetKey, SheetBoundarySpec> = {
@@ -81,13 +82,14 @@ export const APPROVED_ON_FARM_SHEET_SPECS: Record<OnFarmSheetKey, SheetBoundaryS
   sap: {
     key: 'sap',
     sheetName: 'ZESTHLE152',
-    defaultRange: 'A1:V4820',
+    defaultRange: 'A1:V',
     expectedColumns: 22,
-    expectedRowSpan: 4820,
+    expectedRowSpan: null,
     minCol: 'V',
     maxCol: 'V',
     minRow: 10,
-    maxRow: 4820,
+    maxRow: null,
+    allowOpenEndedRows: true,
   },
   rekap: {
     key: 'rekap',
@@ -133,7 +135,10 @@ export function qualifyRange(sheetName: string, range: string): string {
   return "'" + escapedSheetName + "'!" + range
 }
 
-function parseA1Range(rangeStr: string): { startCol: string; startRow: number; endCol: string; endRow: number } {
+function parseA1Range(
+  rangeStr: string,
+  allowOpenEndedRows = false
+): { startCol: string; startRow: number; endCol: string; endRow: number | null } {
   const trimmed = rangeStr.trim()
 
   // Must not contain exclamation mark (cross-sheet reference) or formula indicators
@@ -145,12 +150,14 @@ function parseA1Range(rangeStr: string): { startCol: string; startRow: number; e
     )
   }
 
-  // Must match closed table range format, e.g. A1:AT184 (unbounded like A:V or A1:V rejected)
-  const match = /^([A-Za-z]{1,3})([1-9][0-9]*):([A-Za-z]{1,3})([1-9][0-9]*)$/.exec(trimmed)
-  if (!match) {
+  // Must match table range starting at cell (e.g. A1:AT184 or open-ended A1:V when allowed)
+  const match = /^([A-Za-z]{1,3})([1-9][0-9]*):([A-Za-z]{1,3})([1-9][0-9]*)?$/.exec(trimmed)
+  if (!match || (!match[4] && !allowOpenEndedRows)) {
     throw new ProductionApiError(
       'SOURCE_NOT_CONFIGURED',
-      'Format range A1 tidak valid atau tidak menggunakan notasi tabel tertutup dua koordinat (misal A1:V4820).',
+      allowOpenEndedRows
+        ? 'Format range A1 tidak valid (gunakan misal A1:V atau A1:V5500).'
+        : 'Format range A1 tidak valid atau tidak menggunakan notasi tabel tertutup dua koordinat (misal A1:AT184).',
       { statusCode: 503 }
     )
   }
@@ -158,7 +165,7 @@ function parseA1Range(rangeStr: string): { startCol: string; startRow: number; e
   const startCol = match[1].toUpperCase()
   const startRow = parseInt(match[2], 10)
   const endCol = match[3].toUpperCase()
-  const endRow = parseInt(match[4], 10)
+  const endRow = match[4] ? parseInt(match[4], 10) : null
 
   // Must strictly begin at Column A
   if (startCol !== 'A') {
@@ -178,7 +185,7 @@ function parseA1Range(rangeStr: string): { startCol: string; startRow: number; e
     )
   }
 
-  if (endRow < startRow) {
+  if (endRow !== null && endRow < startRow) {
     throw new ProductionApiError(
       'SOURCE_NOT_CONFIGURED',
       'Baris akhir range A1 tidak boleh lebih kecil dari baris awal.',
@@ -204,7 +211,7 @@ function validateAndBuildSingleConfig(
   rawRange: string
 ): OnFarmSingleSheetSourceConfig {
   const spec = APPROVED_ON_FARM_SHEET_SPECS[key]
-  const parsed = parseA1Range(rawRange)
+  const parsed = parseA1Range(rawRange, Boolean(spec.allowOpenEndedRows))
 
   const endColIdx = columnLetterToIndex(parsed.endCol)
   const maxColIdx = columnLetterToIndex(spec.maxCol)
@@ -226,25 +233,27 @@ function validateAndBuildSingleConfig(
     )
   }
 
-  // Validate row boundary
-  if (parsed.endRow > spec.maxRow) {
-    throw new ProductionApiError(
-      'SOURCE_NOT_CONFIGURED',
-      "Range untuk sheet '" + spec.sheetName + "' melebihi batas baris maksimum yang diizinkan (" + spec.maxRow + ").",
-      { statusCode: 503 }
-    )
-  }
-  if (parsed.endRow < spec.minRow) {
-    throw new ProductionApiError(
-      'SOURCE_NOT_CONFIGURED',
-      "Range untuk sheet '" + spec.sheetName + "' tidak mencakup batas baris minimum yang diwajibkan (" + spec.minRow + ").",
-      { statusCode: 503 }
-    )
+  // Validate row boundary when closed endRow is specified
+  if (parsed.endRow !== null) {
+    if (spec.maxRow !== null && parsed.endRow > spec.maxRow) {
+      throw new ProductionApiError(
+        'SOURCE_NOT_CONFIGURED',
+        "Range untuk sheet '" + spec.sheetName + "' melebihi batas baris maksimum yang diizinkan (" + spec.maxRow + ").",
+        { statusCode: 503 }
+      )
+    }
+    if (parsed.endRow < spec.minRow) {
+      throw new ProductionApiError(
+        'SOURCE_NOT_CONFIGURED',
+        "Range untuk sheet '" + spec.sheetName + "' tidak mencakup batas baris minimum yang diwajibkan (" + spec.minRow + ").",
+        { statusCode: 503 }
+      )
+    }
   }
 
   const expectedColumns = endColIdx - columnLetterToIndex(parsed.startCol) + 1
-  const expectedRowSpan = parsed.endRow - parsed.startRow + 1
-  const normalizedRange = parsed.startCol + parsed.startRow + ':' + parsed.endCol + parsed.endRow
+  const expectedRowSpan = parsed.endRow !== null ? parsed.endRow - parsed.startRow + 1 : null
+  const normalizedRange = parsed.startCol + parsed.startRow + ':' + parsed.endCol + (parsed.endRow ?? '')
 
   return {
     key,

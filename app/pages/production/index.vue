@@ -28,7 +28,7 @@ import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import FilterGlobal, { type FilterChip, type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
 import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
 import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
-import { computed, ref } from 'vue'
+import { onMounted, computed, ref } from 'vue'
 import { formatNumberCompact } from '~/utils/formatters'
 import {
   productionMonthOptions,
@@ -211,6 +211,8 @@ const pageContainer = ref<HTMLElement | null>(null)
 useDashboardEntranceAnimation(pageContainer, {
   isReady: computed(() => !isLoading.value),
 })
+const awaitingMount = ref(true)
+onMounted(() => { awaitingMount.value = false })
 </script>
 
 <template>
@@ -227,7 +229,7 @@ useDashboardEntranceAnimation(pageContainer, {
 
     <!-- Remote source loading state -->
     <DataLoadingState
-      v-if="isLoading"
+      v-if="awaitingMount || isLoading"
       status="loading"
       title="Memuat Data Production"
       description="Dashboard sedang mengambil data tervalidasi dari Google Sheets melalui backend Nitro."
@@ -246,14 +248,7 @@ useDashboardEntranceAnimation(pageContainer, {
       @retry="refreshSource"
     >
       <template #actions>
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-xl bg-[#00875a] hover:bg-[#00704a] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
-          @click="setActiveSource('development')"
-        >
-          <HugeiconsIcon :icon="ArrowLeft01Icon" :size="16" />
-          <span>Kembali ke Development Data</span>
-        </button>
+
         <NuxtLink
           to="/data-source"
           class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"

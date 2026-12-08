@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, type Ref } from 'vue'
+import { FINANCE_MAX_CUTOFF_MONTH } from '../../shared/api/finance.ts'
 import type {
   FinanceCashCostResponse,
   FinanceDashboardErrorResponse,
@@ -20,10 +21,10 @@ export interface FinanceFilters {
 }
 
 export const DEFAULT_FINANCE_FILTERS: FinanceFilters = {
-  period: 10,
+  period: FINANCE_MAX_CUTOFF_MONTH,
   rangePreset: 'ytd',
   rangeStart: 1,
-  rangeEnd: 10,
+  rangeEnd: FINANCE_MAX_CUTOFF_MONTH,
   commodity: 'all',
   estate: 'all',
   comparison: 'rkap',

@@ -2169,3 +2169,8 @@ All source management UI components must adhere to the DFARM Design System:
 - **Status Pills**: Fully rounded or `rounded-xl`, uppercase/semibold status text (`text-xs font-semibold`), accompanied by colored dot indicators (`size-2 rounded-full`).
 - **Icons**: Authentic **Hugeicons** (`Database01Icon`, `File01Icon`, `ArrowUpRight01Icon`, `CheckmarkCircle02Icon`, `AlertCircleIcon`), styled with context-specific stroke weights.
 - **Responsiveness**: Grid layouts collapse gracefully from multi-column desktop to single-column mobile without horizontal overflow or clipped text.
+
+
+## Google Sheets-only dashboard policy (2026-12-07)
+
+This policy supersedes earlier Development source selection and startup hydration guidance. Operational dashboards use the read-only Google Sheets API through Nitro. Retired Development selections in cookies or localStorage are ignored; only Google Sheets is selectable. No local fixture is a fallback on upstream failure. Development upload panels and source switching controls are retired. Existing local snapshots are not deleted. Test fixtures may remain for offline regression tests. Other settings and server credential configuration remain unchanged.

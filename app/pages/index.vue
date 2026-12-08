@@ -159,56 +159,13 @@ const {
   monthlyTrend: onFarmMonthlyTrend,
 } = useOnFarmData()
 
-// Validated benchmark baseline from approved LM 19 Biaya Investasi Tanpok
-const ONFARM_BENCHMARK = {
-  actualYtd: 15399596073,
-  rkapYtd: 32399096083,
-  absorptionRate: 47.53,
-  monthlyTrend: [
-    { period: 1, monthLabel: 'Jan', actual: 1120000000, budget: 3200000000 },
-    { period: 2, monthLabel: 'Feb', actual: 1340000000, budget: 3400000000 },
-    { period: 3, monthLabel: 'Mar', actual: 1650000000, budget: 3500000000 },
-    { period: 4, monthLabel: 'Apr', actual: 1820000000, budget: 3600000000 },
-    { period: 5, monthLabel: 'Mei', actual: 1950000000, budget: 3700000000 },
-    { period: 6, monthLabel: 'Jun', actual: 2100000000, budget: 3800000000 },
-    { period: 7, monthLabel: 'Jul', actual: 1780000000, budget: 3650000000 },
-    { period: 8, monthLabel: 'Agu', actual: 1890000000, budget: 3750000000 },
-    { period: 9, monthLabel: 'Sep', actual: 1749596073, budget: 3799096083 },
-    { period: 10, monthLabel: 'Okt', actual: null, budget: 6200000000 },
-    { period: 11, monthLabel: 'Nov', actual: null, budget: 6400000000 },
-    { period: 12, monthLabel: 'Des', actual: null, budget: 6563126920 },
-  ],
-}
-
+const onFarmReady = computed(() => onFarmStore.isLoaded.value && onFarmStore.activeSourceType.value === 'google-sheets' && !onFarmStore.isRemoteError.value)
 const onFarmDisplayKpi = computed(() => {
-  if (onFarmKpi.value.actualYtd > 0 || onFarmKpi.value.rkapYtd > 0) {
-    const rate =
-      onFarmKpi.value.rkapYtd > 0
-        ? (onFarmKpi.value.actualYtd / onFarmKpi.value.rkapYtd) * 100
-        : null
-    return {
-      actual: onFarmKpi.value.actualYtd,
-      rkap: onFarmKpi.value.rkapYtd,
-      rate,
-    }
-  }
-  return {
-    actual: ONFARM_BENCHMARK.actualYtd,
-    rkap: ONFARM_BENCHMARK.rkapYtd,
-    rate: ONFARM_BENCHMARK.absorptionRate,
-  }
+  if (!onFarmReady.value) return { actual: null, rkap: null, rate: null }
+  const { actualYtd, rkapYtd } = onFarmKpi.value
+  return { actual: actualYtd, rkap: rkapYtd, rate: rkapYtd > 0 ? (actualYtd / rkapYtd) * 100 : null }
 })
-
-const onFarmDisplayTrend = computed(() => {
-  if (
-    onFarmMonthlyTrend.value &&
-    onFarmMonthlyTrend.value.length > 0 &&
-    onFarmMonthlyTrend.value.some((m) => m.actual !== null && m.actual > 0)
-  ) {
-    return onFarmMonthlyTrend.value
-  }
-  return ONFARM_BENCHMARK.monthlyTrend
-})
+const onFarmDisplayTrend = computed(() => onFarmReady.value ? onFarmMonthlyTrend.value : [])
 
 const onFarmMaxVal = computed(() => {
   return Math.max(
@@ -221,7 +178,7 @@ const onFarmMaxVal = computed(() => {
 
 const onFarmRkapPoints = computed(() => {
   const trend = onFarmDisplayTrend.value
-  if (!trend || trend.length === 0) return ''
+  if (trend.length < 2) return ''
   const len = trend.length
   return trend
     .map((m, idx) => {
@@ -233,7 +190,7 @@ const onFarmRkapPoints = computed(() => {
 })
 
 onMounted(() => {
-  onFarmStore.initOnFarmStore()
+  void onFarmStore.loadRemoteOnFarmData().catch(() => {})
 
   // Initial Hero title group animation (single unit fade & rise ~14px)
   if (currentMode.value === 'hero' && !hasHeroAnimated.value && heroTitleGroupRef.value) {
@@ -311,13 +268,13 @@ const heroFeatures = [
           </span>
 
           <!-- Main Headline: Strong editorial serif -->
-          <h1 class="hero-bodoni-headline mt-3.5 sm:mt-4 text-[2.7rem] sm:text-[3.1rem] md:text-[3.75rem] lg:text-[4.5rem] font-normal tracking-normal text-[#192328] leading-[0.84] max-w-4xl mx-auto">
+          <h1 class="hero-bodoni-headline mt-3.5 sm:mt-4 text-[clamp(1.65rem,7vw,2.7rem)] sm:text-[3.1rem] md:text-[3.75rem] lg:text-[4.5rem] font-normal tracking-normal text-[#192328] leading-[0.84] max-w-4xl mx-auto">
             <span class="block">ADMINISTRASI</span>
             <span class="block">OPERASIONAL</span>
           </h1>
 
           <!-- Company name: Genuine handwritten script, kept separate from the heading -->
-          <p class="font-script-accent italic font-semibold mt-3 px-4 text-[3.85rem] sm:text-[2.05rem] md:text-[2.35rem] lg:text-[2.75rem] leading-[0.82] text-[#25523b]">
+          <p class="font-script-accent italic font-semibold mt-3 px-4 text-[clamp(1.6rem,7vw,2.5rem)] sm:text-[2.05rem] md:text-[2.35rem] lg:text-[2.75rem] leading-[0.82] text-[#25523b]">
             <span class="block whitespace-nowrap">PT Perkebunan Nusantara 1</span>
             <span class="mt-1 block">Regional 5</span>
           </p>
@@ -408,14 +365,11 @@ const heroFeatures = [
             </div>
 
             <div class="mt-6">
-              <button
-                type="button"
-                class="inline-flex items-center gap-2 rounded-full bg-[#24513b] hover:bg-[#1b402e] text-white text-xs sm:text-sm font-medium px-6 py-2.5 shadow-xs hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
-                @click="goToHero"
-              >
+              <a href="#dashboard-modules"
+                class="inline-flex items-center gap-2 rounded-full bg-[#24513b] hover:bg-[#1b402e] text-white text-xs sm:text-sm font-medium px-6 py-2.5 shadow-xs hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
                 <span>Jelajahi Dashboard</span>
                 <HugeiconsIcon :icon="ArrowRight01Icon" class="size-3.5" />
-              </button>
+              </a>
             </div>
           </div>
 
@@ -449,7 +403,7 @@ const heroFeatures = [
         </div>
 
         <!-- 4 Dashboard Cards Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div id="dashboard-modules" class="grid scroll-mt-24 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <!-- CARD 1: PRODUCTION (Available - Live Production Source Preview) -->
           <article class="group rounded-2xl border-2 border-emerald-500 bg-white p-5 shadow-xs flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600 hover:shadow-md">
             <div>
@@ -538,7 +492,7 @@ const heroFeatures = [
             </div>
           </article>
 
-          <!-- CARD 2: FINANCE (Under Development - Skeleton View) -->
+          <!-- CARD 2: FINANCE -->
           <article class="group rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
             <div>
               <div class="flex items-start justify-between gap-2">
@@ -546,7 +500,7 @@ const heroFeatures = [
                   <HugeiconsIcon :icon="Coins01Icon" class="size-5" />
                 </div>
                 <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
-                  Under development
+                  Aktif
                 </span>
               </div>
 
@@ -557,23 +511,6 @@ const heroFeatures = [
                 Monitoring realisasi anggaran, biaya, dan kinerja finansial.
               </p>
 
-              <!-- Skeleton Preview Box -->
-              <div class="mt-4 rounded-xl border border-slate-100 bg-slate-50/80 p-3 h-24 flex items-center justify-between gap-3">
-                <!-- Skeleton Bars -->
-                <div class="flex items-end gap-1 h-16 w-20 pt-2">
-                  <div class="w-full h-8 rounded-t bg-slate-200 animate-pulse" />
-                  <div class="w-full h-12 rounded-t bg-slate-300 animate-pulse" />
-                  <div class="w-full h-10 rounded-t bg-slate-200 animate-pulse" />
-                  <div class="w-full h-14 rounded-t bg-slate-300 animate-pulse" />
-                </div>
-                <!-- Skeleton Text Lines -->
-                <div class="flex-1 space-y-2">
-                  <div class="h-2 w-20 bg-slate-200 rounded animate-pulse" />
-                  <div class="h-2 w-14 bg-slate-200/70 rounded animate-pulse" />
-                  <div class="h-2 w-16 bg-slate-200 rounded animate-pulse" />
-                </div>
-              </div>
-
               <!-- Bullet Points -->
               <ul class="mt-3 space-y-1 text-xs text-slate-600">
                 <li class="flex items-center gap-1.5"><span class="text-slate-400">•</span> Realisasi vs RKAP</li>
@@ -583,13 +520,9 @@ const heroFeatures = [
             </div>
 
             <div class="mt-5">
-              <button
-                type="button"
-                disabled
-                class="w-full py-2.5 px-4 rounded-xl bg-slate-100 text-slate-400 text-xs font-semibold text-center cursor-not-allowed"
-              >
-                Segera Hadir
-              </button>
+              <NuxtLink to="/finance" class="block w-full rounded-xl bg-amber-700 px-4 py-2.5 text-center text-xs font-semibold text-white hover:bg-amber-800">
+                Buka Finance
+              </NuxtLink>
             </div>
           </article>
 
@@ -615,7 +548,7 @@ const heroFeatures = [
               <!-- Live Visual Head: Mini Monthly Trend (Realisasi SAP vs Target RKAP) -->
               <div class="mt-4 rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-3">
                 <!-- Mini Bar Absorption Visualization matching OnFarmMonthlyLeadBarChart -->
-                <div class="relative h-14 flex items-end justify-between gap-1 pt-2 px-1">
+                <div v-if="onFarmReady" class="relative h-14 flex items-end justify-between gap-1 pt-2 px-1">
                   <!-- SVG Target Trendline across 12 months -->
                   <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 40" preserveAspectRatio="none">
                     <polyline
@@ -645,15 +578,18 @@ const heroFeatures = [
                 </div>
 
                 <!-- 3 Mini Primary KPI Metrics: Realisasi SAP, Target RKAP, Serapan % -->
+                <p v-if="!onFarmReady" class="text-xs text-slate-600" role="status">
+                  {{ onFarmStore.isRemoteError.value ? 'Data On-Farm gagal dimuat.' : onFarmStore.isLoadingRemote.value ? 'Memuat data On-Farm…' : 'Data On-Farm belum tersedia.' }}
+                </p>
                 <div class="grid grid-cols-3 gap-1 pt-2 border-t border-slate-200/60 text-center">
                   <div>
-                    <p class="text-[11px] font-bold text-slate-900 truncate" :title="onFarmDisplayKpi.actual.toLocaleString('id-ID')">
+                    <p class="text-[11px] font-bold text-slate-900 truncate" :title="onFarmDisplayKpi.actual?.toLocaleString('id-ID')">
                       {{ formatRupiahCompact(onFarmDisplayKpi.actual) }}
                     </p>
                     <p class="text-[9px] text-slate-500 leading-tight">Realisasi SAP</p>
                   </div>
                   <div>
-                    <p class="text-[11px] font-bold text-slate-900 truncate" :title="onFarmDisplayKpi.rkap.toLocaleString('id-ID')">
+                    <p class="text-[11px] font-bold text-slate-900 truncate" :title="onFarmDisplayKpi.rkap?.toLocaleString('id-ID')">
                       {{ formatRupiahCompact(onFarmDisplayKpi.rkap) }}
                     </p>
                     <p class="text-[9px] text-slate-500 leading-tight">Target RKAP</p>

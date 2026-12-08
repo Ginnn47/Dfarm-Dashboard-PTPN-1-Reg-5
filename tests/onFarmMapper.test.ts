@@ -596,3 +596,30 @@ test('Security & Boundaries: Pure function without network, env, or arbitrary sh
     }
   }
 })
+
+test('Cross-Sheet 5: Open-ended SAP reads beyond 4820 rows and closed SAP limit emits RANGE_TRUNCATION_RISK', async () => {
+  const { getOnFarmGoogleSourceConfig } = await import('../server/utils/onFarmSourceConfig.ts')
+  const rkapGrid = createSyntheticRkapGrid()
+  const rekapGrid = createSyntheticRekapGrid()
+  const baseSap = createSyntheticSapGrid()
+  const bigSap: unknown[][] = [baseSap[0]!]
+  for (let i = 0; i < 4900; i++) {
+    bigSap.push(baseSap[1]!)
+  }
+
+  const openCfg = getOnFarmGoogleSourceConfig({ investmentOnFarmSpreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz_123456789' })
+  const openRes = mapOnFarmGoogleSheetsData({ rkapGrid, sapGrid: bigSap, rekapGrid, config: openCfg })
+  assert.equal(openRes.dataset.transactions.length, 4900)
+  assert.equal(openRes.validation.issues.some((i) => i.code === 'RANGE_TRUNCATION_RISK'), false)
+
+  const closedCfg = getOnFarmGoogleSourceConfig({
+    investmentOnFarmSpreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz_123456789',
+    investmentOnFarmSheetsJson: JSON.stringify([
+      { sheetName: 'RKAP 2026', range: 'A1:AT184' },
+      { sheetName: 'ZESTHLE152', range: 'A1:V4820' },
+      { sheetName: 'Rekap', range: 'A1:AC123' },
+    ]),
+  })
+  const closedRes = mapOnFarmGoogleSheetsData({ rkapGrid, sapGrid: bigSap.slice(0, 4820), rekapGrid, config: closedCfg })
+  assert.equal(closedRes.validation.issues.some((i) => i.code === 'RANGE_TRUNCATION_RISK'), true)
+})

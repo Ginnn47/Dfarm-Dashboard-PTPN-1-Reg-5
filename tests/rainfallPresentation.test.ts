@@ -4,7 +4,7 @@ import type { RainfallDailyMonthBucket, RainfallEstateSummary } from '../shared/
 import {
   BMKG_VISUAL_MAP,
   buildMonthlyCalendarGrid,
-  buildTopExtremeHighlights,
+  buildTopMonthlyRainfallHighlights,
   consolidateRainfallMatrixEstates,
   classifyRainfallQuadrant,
   computeQuadrantBubbleSize,
@@ -18,8 +18,11 @@ import {
   pickDefaultDrawerMonth,
   pickDefaultDrawerYearForMonth,
   QUADRANT_BUBBLE_PALETTE,
+  RAINFALL_CLIMATE_TYPES,
   selectQuadrantLandmarkKeys,
   sortRainfallRanking,
+  summarizeAnnualRainfallClimateComposition,
+  summarizeRainfallClimatePeriod,
 } from '../app/utils/rainfallPresentation.ts'
 
 function makeSummary(overrides: Partial<RainfallEstateSummary>): RainfallEstateSummary {
@@ -46,6 +49,75 @@ function makeSummary(overrides: Partial<RainfallEstateSummary>): RainfallEstateS
     ...overrides,
   }
 }
+
+test('Rainfall climate composition counts each estate once per observed year in the active range', () => {
+  const months = (january: number | null, february: number | null, april: number | null = null) =>
+    [january, february, null, april, ...Array<null>(8).fill(null)]
+  const summaries = [
+    makeSummary({ estateCode: '5K01', year: 2024, climateType: 'A', monthlyTotals: months(120, 120) }),
+    makeSummary({ estateCode: '5K01', year: 2025, climateType: 'E', monthlyTotals: months(140, 40) }),
+    makeSummary({ estateCode: '5K02', year: 2024, climateType: 'N/A', totalRainfallMm: 60, monthlyTotals: months(0, 60) }),
+    makeSummary({ estateCode: '5K03', year: 2025, climateType: 'E', monthlyTotals: months(150, 50) }),
+    makeSummary({ estateCode: '5K06', year: 2025, climateType: 'A', monthlyTotals: months(null, 120) }),
+    makeSummary({ estateCode: '5K07', year: 2025, climateType: 'A', monthlyTotals: months(180, null) }),
+    makeSummary({ estateCode: '5K04', year: 2026, climateType: 'A', monthlyTotals: months(null, null, 130) }),
+  ]
+
+  const allYears = summarizeAnnualRainfallClimateComposition(summaries, 'ALL', 1, 3)
+  assert.deepEqual(allYears.map(({ year, totalEstates }) => [year, totalEstates]), [[2024, 2], [2025, 4]])
+  assert.equal(allYears[0]?.counts['N/A'], 1)
+  assert.deepEqual(allYears[0]?.leadingTypes, ['A'])
+  assert.equal(allYears[1]?.counts.E, 2)
+  assert.deepEqual(allYears[1]?.leadingTypes, ['A', 'E'])
+
+  const selectedYear = summarizeAnnualRainfallClimateComposition(summaries, 2024, 1, 1)
+  assert.deepEqual(selectedYear, [allYears[0]])
+  assert.deepEqual(summarizeAnnualRainfallClimateComposition(summaries, 2026, 1, 3), [])
+  const onlyUnclassified = summarizeAnnualRainfallClimateComposition([summaries[2]!], 2024, 1, 1)
+  assert.equal(onlyUnclassified[0]?.totalEstates, 1)
+  assert.equal(onlyUnclassified[0]?.counts['N/A'], 1)
+  assert.deepEqual(onlyUnclassified[0]?.leadingTypes, [])
+})
+
+test('Rainfall climate KPI uses each estate’s matrix type for the selected period', () => {
+  const months = (january: number | null, february: number | null) =>
+    [january, february, ...Array<null>(10).fill(null)]
+  const summaries = [
+    makeSummary({ estateCode: '5K01', year: 2024, climateType: 'D', monthlyTotals: months(240, 20) }),
+    makeSummary({ estateCode: '5K01', year: 2025, climateType: 'D', monthlyTotals: months(20, 240) }),
+    makeSummary({ estateCode: '5K02', year: 2025, climateType: 'A', monthlyTotals: months(140, 140) }),
+    makeSummary({ estateCode: '5K03', year: 2025, climateType: 'B', monthlyTotals: months(140, 140) }),
+    makeSummary({ estateCode: '5K04', year: 2025, climateType: 'N/A', monthlyTotals: months(0, null) }),
+  ]
+
+  const allYears = summarizeRainfallClimatePeriod(summaries, 'ALL', 'ALL', 1, 2)
+  assert.equal(allYears.totalEstates, 4)
+  assert.equal(allYears.counts.A, 2)
+  assert.equal(allYears.counts['N/A'], 1)
+  assert.deepEqual(allYears.leadingTypes, ['A'])
+
+  const singleYear = summarizeRainfallClimatePeriod(summaries, 2025, 'ALL', 1, 2)
+  assert.deepEqual(singleYear.leadingTypes, ['A', 'B', 'D'])
+
+  const selectedEstate = summarizeRainfallClimatePeriod(summaries, 'ALL', '5K01', 1, 2)
+  assert.equal(selectedEstate.totalEstates, 1)
+  assert.equal(selectedEstate.selectedEstateRow?.schmidtQ, 0)
+  assert.deepEqual(selectedEstate.leadingTypes, ['A'])
+
+  const unclassified = summarizeRainfallClimatePeriod(summaries, 'ALL', '5K04', 1, 2)
+  assert.equal(unclassified.totalEstates, 1)
+  assert.deepEqual(unclassified.leadingTypes, [])
+  assert.equal(summarizeRainfallClimatePeriod(summaries, 'ALL', 'ALL', 3, 3).totalEstates, 0)
+})
+
+test('Rainfall climate type descriptions include the exact Q intervals and typical vegetation', () => {
+  const types = Object.values(RAINFALL_CLIMATE_TYPES)
+  assert.deepEqual(types.map(({ type }) => type), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
+  assert.equal(RAINFALL_CLIMATE_TYPES.B.range, '14,3 ≤ Q < 33,3')
+  assert.equal(RAINFALL_CLIMATE_TYPES.H.range, 'Q ≥ 700,0')
+  assert.equal(RAINFALL_CLIMATE_TYPES.G.vegetation, 'Padang ilalang')
+  assert.match(RAINFALL_CLIMATE_TYPES.H.vegetation, /^Padang ilalang/)
+})
 
 test('Rainfall Presentation: Polar Rose Green -> Yellow -> Orange -> Red tiers cover all 5 thresholds', () => {
   assert.equal(getPolarVolumeTier(0).color, '#4ade80')
@@ -87,21 +159,21 @@ test('Rainfall Presentation: Quadrant uses exact requested 5-color bubble palett
 
   const q2 = classifyRainfallQuadrant(2600, 60, 120, 2000)
   assert.equal(q2.id, 'hujan_ekstrem_singkat')
-  assert.equal(q2.name, 'Badai Ekstrem Singkat')
+  assert.equal(q2.name, 'CH Tinggi, HH Rendah')
   assert.equal(q2.badgeColor, '#b23a3a')
-  assert.match(q2.riskNote, /banjir kilat/i)
+  assert.match(q2.riskNote, /diverifikasi terpisah/i)
 
   const q3 = classifyRainfallQuadrant(1750, 155, 120, 2000)
   assert.equal(q3.id, 'hujan_merata')
-  assert.equal(q3.name, 'Gerimis Merata')
+  assert.equal(q3.name, 'CH Rendah, HH Tinggi')
   assert.equal(q3.badgeColor, '#2e8540')
-  assert.match(q3.riskNote, /vegetatif/i)
+  assert.match(q3.riskNote, /tidak otomatis/i)
 
   const q4 = classifyRainfallQuadrant(950, 55, 120, 2000)
   assert.equal(q4.id, 'kering_defisit')
-  assert.equal(q4.name, 'Relatif Kering / Parsial')
+  assert.equal(q4.name, 'CH & HH Rendah')
   assert.equal(q4.badgeColor, '#c68a2b')
-  assert.match(q4.riskNote, /defisit air tanah/i)
+  assert.match(q4.riskNote, /cakupan sumber/i)
 
   const sample = [
     makeSummary({ estateCode: '5K15', estateName: 'Blawan', totalRainfallMm: 4200, totalRainyDays: 62, maxDailyMm: 349 }),
@@ -238,115 +310,31 @@ test('Rainfall Presentation: Matrix status filters, counts, search, heat classes
   }
 })
 
-test('Rainfall Presentation: buildTopExtremeHighlights deduplicates unique estates in regional mode and returns top 5 dates in single-estate mode', () => {
-  const summaries: RainfallEstateSummary[] = [
-    makeSummary({ estateCode: '5K15', estateName: 'Blawan', year: 2025, maxDailyMm: 349, maxDailyDateIso: '2025-01-21', maxDailyBmkg: 'ekstrem', totalRainfallMm: 4100 }),
-    makeSummary({ estateCode: '5K15', estateName: 'Blawan', year: 2024, maxDailyMm: 220, maxDailyDateIso: '2024-02-11', maxDailyBmkg: 'ekstrem', totalRainfallMm: 3900 }),
-    makeSummary({ estateCode: '5K21', estateName: 'Kertowono', year: 2025, maxDailyMm: 182.5, maxDailyDateIso: '2025-03-04', maxDailyBmkg: 'ekstrem', totalRainfallMm: 4400 }),
-    makeSummary({ estateCode: '5K08', estateName: 'Kalisepanjang', year: 2024, maxDailyMm: 165, maxDailyDateIso: '2024-12-19', maxDailyBmkg: 'ekstrem', totalRainfallMm: 3500 }),
-    makeSummary({ estateCode: '5K10', estateName: 'Jatirono', year: 2025, maxDailyMm: 140, maxDailyDateIso: '2025-02-09', maxDailyBmkg: 'sangat_lebat', totalRainfallMm: 2900 }),
-    makeSummary({ estateCode: '5K03', estateName: 'Bantaran', year: 2025, maxDailyMm: 118, maxDailyDateIso: '2025-11-15', maxDailyBmkg: 'sangat_lebat', totalRainfallMm: 2600 }),
-    makeSummary({ estateCode: '5K04', estateName: 'Kalibakar', year: 2025, maxDailyMm: 92, maxDailyDateIso: '2025-04-02', maxDailyBmkg: 'lebat', totalRainfallMm: 2100 }),
+test('Monthly highlights keep the highest recorded month per estate within the selected scope', () => {
+  const estateSummaries = [
+    makeSummary({ estateCode: '5K01', year: 2024, monthlyTotals: [600, 800, 999] }),
+    makeSummary({ estateCode: '5K01', year: 2025, monthlyTotals: [800, 750, null] }),
+    makeSummary({ estateCode: '5K02', year: 2025, monthlyTotals: [null, 700, null] }),
+    makeSummary({ estateCode: '5K03', year: 2020, monthlyTotals: [null, 900, null] }),
+    makeSummary({ estateCode: '5K04', year: 2025, monthlyTotals: [null, null] }),
+    makeSummary({ estateCode: '5K05', year: 2025, monthlyTotals: [0] }),
+    makeSummary({ estateCode: '5K06', year: 2025, monthlyTotals: [100] }),
+    makeSummary({ estateCode: '5K07', year: 2025, monthlyTotals: [200] }),
   ]
+  const filters = { estateSummaries, selectedEstate: 'ALL', selectedYear: 'ALL', bulanAwal: 1, bulanAkhir: 2 } as const
+  const regional = buildTopMonthlyRainfallHighlights(filters)
+  assert.deepEqual(regional.map(({ estateCode, year, month, rainfallMm }) => [estateCode, year, month, rainfallMm]), [
+    ['5K03', 2020, 2, 900], ['5K01', 2025, 1, 800], ['5K02', 2025, 2, 700],
+    ['5K07', 2025, 1, 200], ['5K06', 2025, 1, 100],
+  ])
+  assert.deepEqual(buildTopMonthlyRainfallHighlights({ ...filters, selectedYear: 2024 }).map(({ rainfallMm }) => rainfallMm), [800])
 
-  const regional = buildTopExtremeHighlights({
-    estateSummaries: summaries,
-    dailyBuckets: {},
-    selectedEstate: 'ALL',
-    selectedYear: 'ALL',
-  })
-
-  assert.equal(regional.mode, 'regional')
-  assert.equal(regional.items.length, 5)
-  assert.deepEqual(
-    regional.items.map((i) => i.estateCode),
-    ['5K15', '5K21', '5K08', '5K10', '5K03'],
-  )
-  assert.equal(regional.items[0]?.rainfallMm, 349)
-  assert.equal(regional.items[0]?.dateIso, '2025-01-21')
-  assert.equal(regional.items[3]?.bmkgShortLabel, 'Sgt Lebat')
-
-  const buckets: Record<string, RainfallDailyMonthBucket> = {
-    '5K15|2025|1': {
-      estateCode: '5K15',
-      estateName: 'Blawan',
-      year: 2025,
-      month: 1,
-      totalRainfallMm: 610,
-      rainyDays: 5,
-      validDaysCount: 6,
-      calendarDaysCount: 31,
-      maxDailyMm: 349,
-      maxDailyDay: 21,
-      maxWetStreak: 3,
-      maxDryStreak: 1,
-      days: [
-        { day: 1, dateIso: '2025-01-01', rainfallMm: 0, isRainyDay: false, bmkgCategory: 'kering', rawStatus: 'valid' },
-        { day: 4, dateIso: '2025-01-04', rainfallMm: 45, isRainyDay: true, bmkgCategory: 'sedang', rawStatus: 'valid' },
-        { day: 10, dateIso: '2025-01-10', rainfallMm: 112, isRainyDay: true, bmkgCategory: 'sangat_lebat', rawStatus: 'valid' },
-        { day: 15, dateIso: '2025-01-15', rainfallMm: 78.5, isRainyDay: true, bmkgCategory: 'lebat', rawStatus: 'valid' },
-        { day: 21, dateIso: '2025-01-21', rainfallMm: 349, isRainyDay: true, bmkgCategory: 'ekstrem', rawStatus: 'valid' },
-        { day: 27, dateIso: '2025-01-27', rainfallMm: 25.5, isRainyDay: true, bmkgCategory: 'sedang', rawStatus: 'valid' },
-      ],
-    },
-    '5K15|2025|2': {
-      estateCode: '5K15',
-      estateName: 'Blawan',
-      year: 2025,
-      month: 2,
-      totalRainfallMm: 210,
-      rainyDays: 2,
-      validDaysCount: 2,
-      calendarDaysCount: 28,
-      maxDailyMm: 155,
-      maxDailyDay: 8,
-      maxWetStreak: 2,
-      maxDryStreak: 0,
-      days: [
-        { day: 8, dateIso: '2025-02-08', rainfallMm: 155, isRainyDay: true, bmkgCategory: 'ekstrem', rawStatus: 'valid' },
-        { day: 14, dateIso: '2025-02-14', rainfallMm: 55, isRainyDay: true, bmkgCategory: 'lebat', rawStatus: 'valid' },
-      ],
-    },
-    '5K15|2025|7': {
-      estateCode: '5K15',
-      estateName: 'Blawan',
-      year: 2025,
-      month: 7,
-      totalRainfallMm: 400,
-      rainyDays: 1,
-      validDaysCount: 1,
-      calendarDaysCount: 31,
-      maxDailyMm: 400,
-      maxDailyDay: 3,
-      maxWetStreak: 1,
-      maxDryStreak: 0,
-      days: [
-        { day: 3, dateIso: '2025-07-03', rainfallMm: 400, isRainyDay: true, bmkgCategory: 'ekstrem', rawStatus: 'valid' },
-      ],
-    },
-  }
-
-  const single = buildTopExtremeHighlights({
-    estateSummaries: summaries,
-    dailyBuckets: buckets,
-    selectedEstate: '5K15',
-    selectedYear: 2025,
-    bulanAwal: 1,
-    bulanAkhir: 6,
-  })
-
-  assert.equal(single.mode, 'single-estate')
-  assert.equal(single.estateName, 'Blawan')
-  assert.equal(single.items.length, 5)
-  // Month 7 (400 mm) must be excluded because bulanAkhir = 6
-  assert.deepEqual(
-    single.items.map((i) => i.dateIso),
-    ['2025-01-21', '2025-02-08', '2025-01-10', '2025-01-15', '2025-02-14'],
-  )
-  assert.deepEqual(
-    single.items.map((i) => i.rainfallMm),
-    [349, 155, 112, 78.5, 55],
-  )
+  const single = buildTopMonthlyRainfallHighlights({ ...filters, selectedEstate: '5K01' })
+  assert.deepEqual(single.map(({ year, month, rainfallMm }) => [year, month, rainfallMm]), [
+    [2025, 1, 800], [2024, 2, 800], [2025, 2, 750], [2024, 1, 600],
+  ])
+  assert.equal(buildTopMonthlyRainfallHighlights({ ...filters, selectedEstate: '5K05' })[0]?.rainfallMm, 0)
+  assert.deepEqual(buildTopMonthlyRainfallHighlights({ ...filters, selectedEstate: '5K04' }), [])
 })
 
 test('Rainfall Presentation: consolidateRainfallMatrixEstates collapses 66 records (33x2) into 33 unique estates for ALL and preserves exact year filtering', () => {
@@ -481,6 +469,8 @@ test('Rainfall Presentation: consolidateRainfallMatrixEstates collapses 66 recor
 
   const consolidatedAll = consolidateRainfallMatrixEstates(summaries66, 'ALL')
   assert.equal(consolidatedAll.length, 33)
+  const expectedCodes = Array.from({ length: 33 }, (_, index) => `5K${String(index + 1).padStart(2, '0')}`)
+  assert.deepEqual(consolidatedAll.map((row) => row.estateCode), expectedCodes)
 
   const k01 = consolidatedAll.find((r) => r.estateCode === '5K01')!
   assert.deepEqual(k01.trackedYears, [2025, 2024])
@@ -502,13 +492,10 @@ test('Rainfall Presentation: consolidateRainfallMatrixEstates collapses 66 recor
   assert.deepEqual(k33.trackedYears, [])
   assert.equal(k33.reportingStatus, 'blank')
 
-  // Active rows sorted before unreported rows
-  const firstUnreportedIdx = consolidatedAll.findIndex((r) => r.reportingStatus === 'blank')
-  assert.equal(firstUnreportedIdx, 28)
-
   // Specific year 2025 returns only 2025 rows
   const only2025 = consolidateRainfallMatrixEstates(summaries66, 2025)
   assert.equal(only2025.length, 33)
+  assert.deepEqual(only2025.map((row) => row.estateCode), expectedCodes)
   assert.ok(only2025.every((r) => r.primarySummary.year === 2025))
   const k21In2025 = only2025.find((r) => r.estateCode === '5K21')!
   assert.equal(k21In2025.reportingStatus, 'blank')

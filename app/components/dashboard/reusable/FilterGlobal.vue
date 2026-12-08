@@ -39,13 +39,13 @@ const resetClasses = computed(() => ({ emerald: 'bg-emerald-600 hover:bg-emerald
 </script>
 
 <template>
-  <section :aria-label="ariaLabel" class="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+  <section :aria-label="ariaLabel" class="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 text-slate-800">
         <HugeiconsIcon :icon="FilterEditIcon" :size="20" :stroke-width="iconStrokeWidth" :class="accent" aria-hidden="true" />
         <h2 class="text-base font-bold tracking-tight">Filter Parameter</h2>
       </div>
-      <div class="flex flex-col items-stretch">
+      <div class="flex min-w-0 flex-col items-stretch">
         <div class="flex flex-wrap items-start justify-end gap-2.5">
           <span v-if="statusText" role="status" class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-2xs"
             :class="statusTone === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-900' : tone === 'orange' ? 'border-orange-200 bg-orange-50 text-orange-800' : tone === 'sky' ? 'border-sky-200 bg-sky-50 text-sky-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'">

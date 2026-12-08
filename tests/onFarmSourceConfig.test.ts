@@ -33,18 +33,18 @@ test('On-Farm Source Config 1: Valid default configuration returns all 3 sheets 
   assert.equal(rkap.startRow, 1)
   assert.equal(rkap.endRow, 184)
 
-  // 2. ZESTHLE152
+  // 2. ZESTHLE152 (open-ended rows A1:V)
   const sap = config.sheets.sap
   assert.equal(sap.key, 'sap')
   assert.equal(sap.sheetName, 'ZESTHLE152')
-  assert.equal(sap.range, 'A1:V4820')
-  assert.equal(sap.qualifiedRange, "'ZESTHLE152'!A1:V4820")
+  assert.equal(sap.range, 'A1:V')
+  assert.equal(sap.qualifiedRange, "'ZESTHLE152'!A1:V")
   assert.equal(sap.expectedColumns, 22)
-  assert.equal(sap.expectedRowSpan, 4820)
+  assert.equal(sap.expectedRowSpan, null)
   assert.equal(sap.startCol, 'A')
   assert.equal(sap.endCol, 'V')
   assert.equal(sap.startRow, 1)
-  assert.equal(sap.endRow, 4820)
+  assert.equal(sap.endRow, null)
 
   // 3. Rekap
   const rekap = config.sheets.rekap
@@ -81,6 +81,19 @@ test('On-Farm Source Config 2: Valid custom ranges inside approved boundaries', 
   assert.equal(config.sheets.sap.expectedRowSpan, 3000)
   assert.equal(config.sheets.rekap.range, 'A1:AC100')
   assert.equal(config.sheets.rekap.expectedRowSpan, 100)
+
+  // Open-ended A1:V for ZESTHLE152
+  const openEndedOverrides = JSON.stringify([
+    { sheetName: 'RKAP 2026', range: 'A1:AT184' },
+    { sheetName: 'ZESTHLE152', range: 'A1:V' },
+    { sheetName: 'Rekap', range: 'A1:AC123' },
+  ])
+  const openConfig = getOnFarmGoogleSourceConfig({
+    investmentOnFarmSpreadsheetId: VALID_TEST_SPREADSHEET_ID,
+    investmentOnFarmSheetsJson: openEndedOverrides,
+  })
+  assert.equal(openConfig.sheets.sap.range, 'A1:V')
+  assert.equal(openConfig.sheets.sap.endRow, null)
 })
 
 test('On-Farm Source Config 3: Column letter to index helper works accurately', () => {
@@ -272,20 +285,17 @@ test('On-Farm Source Config 8: Rejects ranges exceeding maximum approved boundar
     (err: any) => err instanceof ProductionApiError && err.code === 'SOURCE_NOT_CONFIGURED'
   )
 
-  // SAP row exceeds 4820 (contains empty XML padding)
-  const sapExceedRow = JSON.stringify([
+  // SAP rows > 4820 are allowed for growing ledger
+  const sapExtendedRow = JSON.stringify([
     { sheetName: 'RKAP 2026', range: 'A1:AT184' },
-    { sheetName: 'ZESTHLE152', range: 'A1:V4821' },
+    { sheetName: 'ZESTHLE152', range: 'A1:V5500' },
     { sheetName: 'Rekap', range: 'A1:AC123' },
   ])
-  assert.throws(
-    () =>
-      getOnFarmGoogleSourceConfig({
-        investmentOnFarmSpreadsheetId: VALID_TEST_SPREADSHEET_ID,
-        investmentOnFarmSheetsJson: sapExceedRow,
-      }),
-    (err: any) => err instanceof ProductionApiError && err.code === 'SOURCE_NOT_CONFIGURED'
-  )
+  const extendedConfig = getOnFarmGoogleSourceConfig({
+    investmentOnFarmSpreadsheetId: VALID_TEST_SPREADSHEET_ID,
+    investmentOnFarmSheetsJson: sapExtendedRow,
+  })
+  assert.equal(extendedConfig.sheets.sap.endRow, 5500)
 
   // Rekap row exceeds 123
   const rekapExceedRow = JSON.stringify([

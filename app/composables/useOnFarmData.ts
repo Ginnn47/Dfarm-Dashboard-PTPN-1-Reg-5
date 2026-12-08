@@ -72,7 +72,7 @@ const NON_AFDELING_LABEL = 'Non-Afdeling / Sentral'
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
 export function getCurrentCalendarMonth(date: Date = new Date()): number {
-  return date.getMonth() + 1
+  return Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Jakarta', month: 'numeric' }).format(date))
 }
 
 function clampMonth(value: number, maxMonth: number): number {
@@ -106,7 +106,10 @@ export function useOnFarmData() {
 
   // Filter States
   const selectedYear = ref<number>(2026)
-  const currentCalendarMonth = ref<number>(getCurrentCalendarMonth())
+  const calendarMonth = import.meta.server || import.meta.client
+    ? useState('on-farm-calendar-month', () => getCurrentCalendarMonth()).value
+    : getCurrentCalendarMonth()
+  const currentCalendarMonth = ref(calendarMonth)
   const selectedPeriod = ref<number>(currentCalendarMonth.value)
   const isManualCutoff = ref<boolean>(false)
 
@@ -598,7 +601,7 @@ export function useOnFarmData() {
     }
 
     const totalActual = kpiSummary.value.actualYtd || 0
-    const totalRkapYtd = kpiSummary.value.rkapYtd || 1
+    const totalRkapYtd = kpiSummary.value.rkapYtd ?? 0
     return Array.from(map.values())
       .filter((x) => x.actualCost !== 0 || x.rkapYtd !== 0)
       .map((item) => {
@@ -653,7 +656,7 @@ export function useOnFarmData() {
     }
 
     const totalActual = kpiSummary.value.actualYtd || 0
-    const totalRkapYtd = kpiSummary.value.rkapYtd || 1
+    const totalRkapYtd = kpiSummary.value.rkapYtd ?? 0
     return Array.from(map.values())
       .filter((x) => x.actualCost !== 0 || x.rkapYtd !== 0)
       .map((item) => {
@@ -718,7 +721,7 @@ export function useOnFarmData() {
       map.set(code, cur)
     }
 
-    const totalCost = kpiSummary.value.actualYtd || 1
+    const totalCost = kpiSummary.value.actualYtd ?? 0
     return Array.from(map.values())
       .map((item) => ({
         ...item,

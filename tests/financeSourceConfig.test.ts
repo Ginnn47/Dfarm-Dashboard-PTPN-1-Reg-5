@@ -5,8 +5,8 @@ import {
   APPROVED_LM13_SHEET_NAMES,
   APPROVED_FINANCE_EVA_PRIMARY_SHEETS,
   getFinanceGoogleSourceConfig,
-  isValidSpreadsheetId,
-  qualifyRange,
+  isValidFinanceSpreadsheetId as isValidSpreadsheetId,
+  qualifyFinanceRange as qualifyRange,
 } from '../server/utils/financeSourceConfig.ts'
 import { ProductionApiError } from '../server/utils/productionApiError.ts'
 

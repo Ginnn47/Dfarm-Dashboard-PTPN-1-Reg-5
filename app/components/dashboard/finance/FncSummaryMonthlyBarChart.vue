@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import VChart from 'vue-echarts'
-import type { FinanceDataStatus, FinanceMonthlyComparison, FinancePeriodMeta, FinanceSummaryData } from '../../../../shared/api/finance.ts'
+import { FINANCE_MAX_CUTOFF_MONTH, type FinanceDataStatus, type FinanceMonthlyComparison, type FinancePeriodMeta, type FinanceSummaryData } from '../../../../shared/api/finance.ts'
 import { formatNumberCompact } from '~/utils/formatters'
 
 const props = defineProps<{
@@ -46,13 +46,13 @@ interface MonthlyChart {
   comparisons: FinanceMonthlyComparison[]
 }
 
-const displayedTrends = computed(() => props.data.monthlyTrends.filter((item) => item.month >= 1 && item.month <= 10))
+const displayedTrends = computed(() => props.data.monthlyTrends.filter((item) => item.month >= 1 && item.month <= (props.meta?.analysisRange?.cutoffMonth ?? props.meta?.month ?? FINANCE_MAX_CUTOFF_MONTH) && item.month <= FINANCE_MAX_CUTOFF_MONTH))
 const labels = computed(() => displayedTrends.value.map((item) => item.monthName.slice(0, 3)))
 const unavailableActualMonths = computed(() => new Set(props.meta?.completeness.unavailableMonths || []))
 const values = (pick: (item: Trend) => number | null, actual = false) =>
   displayedTrends.value.map((item) => actual && unavailableActualMonths.value.has(item.month) ? null : pick(item))
 const profitValues = (pick: (item: Trend) => number | null) =>
-  displayedTrends.value.map((item) => item.month <= (props.meta?.month ?? 10) ? pick(item) : null)
+  displayedTrends.value.map((item) => item.month <= (props.meta?.month ?? FINANCE_MAX_CUTOFF_MONTH) ? pick(item) : null)
 
 const charts = computed<MonthlyChart[]>(() => props.mode === 'profit' ? [
   {

@@ -26,6 +26,9 @@ function parseQuery(event: H3Event): { source?: string } {
 }
 
 function errorResponse(error: unknown, id: string): LeadMeasureDashboardErrorResponse {
+  if (!(error instanceof ProductionApiError) || error.code === 'INTERNAL_ERROR') {
+    console.error(`[Lead Measure Karet API] Request ${id} failed`, error)
+  }
   const apiError = error instanceof ProductionApiError
     ? error
     : new ProductionApiError('INTERNAL_ERROR', 'Terjadi kesalahan internal pada layanan Lead Measure Karet.', { statusCode: 500 })

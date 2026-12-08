@@ -31,7 +31,7 @@ GET /api/v1/dashboard/finance/summary
 #### Query Parameters
 | Parameter | Type | Required | Default | Allowed Values | Description |
 |-----------|------|----------|---------|----------------|-------------|
-| `period` | Integer | No | `10` | `1..12` | Month number (1=Jan, ..., 10=Okt, ..., 12=Dec). |
+| `period` | Integer | No | `11` | `1..11` | Month number for the Finance dashboard cutoff. November is the latest selectable month. |
 | `commodity` | String | No | `'all'` | `'all'`, `'karet'`, `'teh'`, `'arabika'`, `'robusta'`, `'edelweis'`, `'bulk'` | Commodity scope. |
 | `basis` | String | No | `'cumulative'` | `'cumulative'`, `'monthly'` | Period basis (Year-to-date s.d. bulan vs per-bulan). |
 | `comparison`| String | No | `'rkap'` | `'rkap'`, `'none'` | Target comparison mode. |

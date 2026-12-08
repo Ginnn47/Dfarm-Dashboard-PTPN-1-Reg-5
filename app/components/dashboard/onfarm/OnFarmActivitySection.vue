@@ -140,13 +140,16 @@ const filteredCostElements = computed(() => {
 })
 
 const totalProjectsCost = computed(() => {
-  return props.projectSummaries.reduce((sum, item) => sum + item.actualCost, 0) || 1
+  return props.projectSummaries.reduce((sum, item) => sum + item.actualCost, 0)
 })
 
 const totalCostElementsCost = computed(() => {
-  if (!props.costElements) return 1
-  return props.costElements.reduce((sum, item) => sum + item.totalCost, 0) || 1
+  return props.costElements?.reduce((sum, item) => sum + item.totalCost, 0) ?? 0
 })
+
+function costShare(amount: number, total: number): number {
+  return total > 0 ? (amount / total) * 100 : 0
+}
 
 function toggleActivity(code: string) {
   if (props.selectedActivity === code) {
@@ -396,9 +399,9 @@ function toggleProject(proj: string) {
       </template>
 
       <!-- Tab 1: Project WBS Table with Inline Expansion Extending Downwards -->
-      <div v-if="activeTab === 'projects'" class="overflow-x-auto rounded-xl border border-slate-200">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
+      <div v-if="activeTab === 'projects'" class="min-w-0 rounded-xl md:overflow-x-auto border border-slate-200">
+        <table role="table" class="block w-full text-left text-xs md:table">
+          <thead class="hidden md:table-header-group bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
             <tr>
               <th class="p-3">Project Definition</th>
               <th class="p-3">Kebun & Komoditas</th>
@@ -409,27 +412,27 @@ function toggleProject(proj: string) {
               <th class="p-3 text-center">Aksi Proyek</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-100">
+          <tbody role="rowgroup" class="block md:table-row-group divide-y divide-slate-100">
             <template
               v-for="p in displayedProjectSummaries"
               :key="p.projectDefinition"
             >
               <!-- Standard Project Row -->
               <tr
-                class="hover:bg-slate-50/70 transition-colors"
+                role="row" class="grid grid-cols-2 transition-colors hover:bg-slate-50/70 md:table-row"
                 :class="[
                   selectedProject === p.projectDefinition ? 'bg-emerald-50/50' : '',
                   expandedProject === p.projectDefinition ? 'bg-sky-50/40 border-b border-sky-200' : ''
                 ]"
               >
-                <td class="p-3 font-mono font-bold text-slate-900">
+                <td role="cell" class="col-span-2 min-w-0 break-words p-3 font-mono font-bold text-slate-900">
                   <button
                     type="button"
                     class="text-left font-mono font-bold text-slate-900 hover:text-sky-700 hover:underline block cursor-pointer flex items-center gap-1.5"
                     title="Klik untuk membuka rincian proyek ke bawah"
                     @click="toggleExpandProject(p.projectDefinition)"
                   >
-                    <span>{{ p.projectDefinition }}</span>
+                    <span class="min-w-0 break-all md:break-normal">{{ p.projectDefinition }}</span>
                     <span
                       class="text-[10px] text-sky-700 transition-transform duration-200"
                       :class="{ 'rotate-180': expandedProject === p.projectDefinition }"
@@ -439,11 +442,11 @@ function toggleProject(proj: string) {
                   </button>
                   <span class="text-[10px] text-slate-400 font-normal">{{ p.wbsCount }} elemen WBS</span>
                 </td>
-                <td class="p-3 text-slate-700">
+                <td role="cell" class="min-w-0 break-words p-3 text-slate-700">
                   <span class="font-bold block text-slate-900">{{ p.estate }}</span>
                   <span class="text-[11px] text-slate-500">{{ p.commodity }}</span>
                 </td>
-                <td class="p-3">
+                <td role="cell" class="min-w-0 break-words p-3">
                   <span
                     v-if="p.sinusaCode"
                     class="font-mono text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md"
@@ -457,29 +460,32 @@ function toggleProject(proj: string) {
                     Belum Terpetakan
                   </span>
                 </td>
-                <td class="p-3 text-center text-slate-600 tabular-nums font-mono">
+                <td role="cell" class="min-w-0 break-words p-3 text-left text-slate-600 md:text-center tabular-nums font-mono">
+                  <span class="block text-[10px] text-slate-500 md:hidden">Mutasi</span>
                   {{ p.transactionCount.toLocaleString('id-ID') }}
                 </td>
-                <td class="p-3 text-right font-extrabold text-slate-900 tabular-nums">
+                <td role="cell" class="min-w-0 break-words p-3 text-right font-extrabold text-slate-900 tabular-nums">
+                  <span class="block text-[10px] text-slate-500 md:hidden">Total Realisasi</span>
                   {{ formatRupiahFull(p.actualCost) }}
                 </td>
-                <td class="p-3 text-right tabular-nums">
+                <td role="cell" class="min-w-0 break-words p-3 text-right tabular-nums">
+                  <span class="block text-[10px] text-slate-500 md:hidden">Porsi</span>
                   <div class="flex items-center justify-end gap-2">
                     <div class="w-14 bg-slate-100 rounded-full h-1.5 overflow-hidden">
                       <div
                         class="bg-sky-600 h-1.5 rounded-full"
-                        :style="{ width: `${Math.min(100, Math.max(0, (p.actualCost / totalProjectsCost) * 100))}%` }"
+                        :style="{ width: `${Math.min(100, Math.max(0, costShare(p.actualCost, totalProjectsCost)))}%` }"
                       />
                     </div>
                     <span
                       class="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800 font-mono"
                       title="Porsi dari total realisasi yang ditampilkan"
                     >
-                      {{ formatPercent((p.actualCost / totalProjectsCost) * 100) }}
+                      {{ formatPercent(costShare(p.actualCost, totalProjectsCost)) }}
                     </span>
                   </div>
                 </td>
-                <td class="p-3 text-center">
+                <td role="cell" class="col-span-2 min-w-0 break-words p-3 text-center">
                   <div class="flex items-center justify-center gap-1.5">
                     <!-- Toggle Inline Drawer Button (Buka / Tutup Rincian) -->
                     <button
@@ -519,9 +525,9 @@ function toggleProject(proj: string) {
               <!-- INLINE EXPANDED ROW (Extends downwards directly beneath the project row) -->
               <tr
                 v-if="expandedProject === p.projectDefinition"
-                class="bg-sky-50/20"
+                role="row" class="block min-w-0 bg-sky-50/20 md:table-row"
               >
-                <td colspan="7" class="p-3 sm:p-5 border-t border-b border-sky-200">
+                <td role="cell" colspan="7" class="block min-w-0 p-2 sm:p-5 md:table-cell border-t border-b border-sky-200">
                   <OnFarmProjectDrawer
                     :project-code="p.projectDefinition"
                     :transactions="transactions || []"
@@ -537,7 +543,7 @@ function toggleProject(proj: string) {
             </template>
 
             <tr v-if="displayedProjectSummaries.length === 0">
-              <td colspan="7" class="p-8 text-center text-slate-400">
+              <td role="cell" colspan="7" class="p-8 text-center text-slate-400">
                 Tidak ada data proyek yang sesuai dengan kriteria pencarian atau filter aktif.
               </td>
             </tr>
@@ -617,9 +623,9 @@ function toggleProject(proj: string) {
       </div>
 
       <!-- Tab 2: Cost Element Table -->
-      <div v-if="activeTab === 'costElements'" class="overflow-x-auto rounded-xl border border-slate-200">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
+      <div v-if="activeTab === 'costElements'" class="min-w-0 rounded-xl md:overflow-x-auto border border-slate-200">
+        <table role="table" class="block w-full text-left text-xs md:table">
+          <thead class="hidden md:table-header-group bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
             <tr>
               <th class="p-3">Cost Element</th>
               <th class="p-3">Deskripsi Beban Akuntansi</th>
@@ -628,34 +634,36 @@ function toggleProject(proj: string) {
               <th class="p-3 text-right">Porsi Share (%)</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-100">
+          <tbody role="rowgroup" class="block md:table-row-group divide-y divide-slate-100">
             <tr
               v-for="item in filteredCostElements"
               :key="item.code"
-              class="hover:bg-slate-50/70 transition-colors"
+              role="row" class="grid grid-cols-2 transition-colors hover:bg-slate-50/70 md:table-row"
             >
-              <td class="p-3 font-mono font-bold text-slate-900">{{ item.code }}</td>
-              <td class="p-3 text-slate-700 font-medium">{{ item.desc }}</td>
-              <td class="p-3 text-right text-slate-600 tabular-nums">{{ item.count.toLocaleString('id-ID') }}</td>
-              <td class="p-3 text-right font-extrabold text-slate-900 tabular-nums">
+              <td role="cell" class="min-w-0 break-words p-3 font-mono font-bold text-slate-900">{{ item.code }}</td>
+              <td role="cell" class="col-span-2 min-w-0 break-words p-3 text-slate-700 font-medium">{{ item.desc }}</td>
+              <td role="cell" class="min-w-0 break-words p-3 text-right text-slate-600 tabular-nums"><span class="block text-[10px] text-slate-500 md:hidden">Mutasi</span>{{ item.count.toLocaleString('id-ID') }}</td>
+              <td role="cell" class="min-w-0 break-words p-3 text-right font-extrabold text-slate-900 tabular-nums">
+                <span class="block text-[10px] text-slate-500 md:hidden">Total Realisasi</span>
                 {{ formatRupiahFull(item.totalCost) }}
               </td>
-              <td class="p-3 text-right tabular-nums">
+              <td role="cell" class="min-w-0 break-words p-3 text-right tabular-nums">
+                <span class="block text-[10px] text-slate-500 md:hidden">Porsi</span>
                 <div class="flex items-center justify-end gap-2">
                   <div class="w-14 bg-slate-100 rounded-full h-1.5 overflow-hidden">
                     <div
                       class="bg-emerald-600 h-1.5 rounded-full"
-                      :style="{ width: `${Math.min(100, Math.max(0, (item.totalCost / totalCostElementsCost) * 100))}%` }"
+                      :style="{ width: `${Math.min(100, Math.max(0, costShare(item.totalCost, totalCostElementsCost)))}%` }"
                     />
                   </div>
                   <span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800 font-mono">
-                    {{ formatPercent((item.totalCost / totalCostElementsCost) * 100) }}
+                    {{ formatPercent(costShare(item.totalCost, totalCostElementsCost)) }}
                   </span>
                 </div>
               </td>
             </tr>
             <tr v-if="filteredCostElements.length === 0">
-              <td colspan="5" class="p-8 text-center text-slate-400">Tidak ada Cost Element yang sesuai dengan pencarian.</td>
+              <td role="cell" colspan="5" class="p-8 text-center text-slate-400">Tidak ada Cost Element yang sesuai dengan pencarian.</td>
             </tr>
           </tbody>
         </table>

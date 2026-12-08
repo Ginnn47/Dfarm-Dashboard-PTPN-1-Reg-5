@@ -402,10 +402,10 @@ export function parseRkapGrid(
 
 export function parseSapGrid(
   sapGrid: unknown[][],
-  options?: { maxRow?: number; issues?: OnFarmValidationIssue[] }
+  options?: { maxRow?: number | null; issues?: OnFarmValidationIssue[] }
 ): { transactions: OnFarmActualTransaction[]; issues: OnFarmValidationIssue[] } {
   const issues = options?.issues || []
-  const maxRow = options?.maxRow || 4820
+  const maxRow = options?.maxRow ?? Number.POSITIVE_INFINITY
 
   if (!sapGrid || sapGrid.length < 2) {
     throw new ProductionApiError(
@@ -1052,15 +1052,26 @@ export function mapOnFarmGoogleSheetsData(
   const reportingYear = inputs.reportingYear || inputs.config?.reportingYear || 2026
 
   // 1. Parse RKAP 2026
-  const rkapMaxRow = inputs.config?.sheets.rkap.endRow || 184
+  const rkapMaxRow = inputs.config?.sheets.rkap.endRow ?? 184
   const { plans: budgetPlans } = parseRkapGrid(inputs.rkapGrid, { maxRow: rkapMaxRow, issues })
 
-  // 2. Parse SAP ZESTHLE152
-  const sapMaxRow = inputs.config?.sheets.sap.endRow || 4820
+  // 2. Parse SAP ZESTHLE152 (supports open-ended range when endRow is null)
+  const sapMaxRow = inputs.config?.sheets.sap.endRow ?? Number.POSITIVE_INFINITY
+  if (Number.isFinite(sapMaxRow) && inputs.sapGrid.length >= sapMaxRow) {
+    issues.push({
+      sheetName: inputs.config?.sheets.sap.sheetName || 'ZESTHLE152',
+      sourceRow: sapMaxRow,
+      field: 'range',
+      code: 'RANGE_TRUNCATION_RISK',
+      message: `Pembacaan sheet 'ZESTHLE152' menyentuh batas akhir range (baris ${sapMaxRow}). Baris mutasi baru di bawahnya berisiko terpotong — gunakan range terbuka 'A1:V'.`,
+      severity: 'warning',
+      rawValue: inputs.config?.sheets.sap.range,
+    })
+  }
   const { transactions } = parseSapGrid(inputs.sapGrid, { maxRow: sapMaxRow, issues })
 
   // 3. Parse Rekap
-  const rekapMaxRow = inputs.config?.sheets.rekap.endRow || 123
+  const rekapMaxRow = inputs.config?.sheets.rekap.endRow ?? 123
   const { mappings, commoditySubtotals } = parseRekapGrid(inputs.rekapGrid, { maxRow: rekapMaxRow, issues })
 
   // 4. Cross-Sheet Mapping

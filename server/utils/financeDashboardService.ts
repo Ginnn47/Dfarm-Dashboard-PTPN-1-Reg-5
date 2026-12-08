@@ -42,8 +42,10 @@ import type {
   FinanceProfitLossExpenseSummary,
   FinanceProfitLossRow,
   FinanceProfitabilityMatrixItem,
+  FinanceSheetDiagnostic,
+  FinanceSourceDiagnostics,
 } from '../../shared/api/finance.ts'
-import { FINANCE_COMMODITY_LIST } from '../../shared/api/finance.ts'
+import { FINANCE_COMMODITY_LIST, FINANCE_MAX_CUTOFF_MONTH } from '../../shared/api/finance.ts'
 import {
   createGoogleSheetsReader,
   type GoogleSheetsAccessTokenProvider,
@@ -187,13 +189,13 @@ export interface FinanceMockReader {
 }
 
 export function parseFinanceQuery(query: Record<string, unknown>): FinanceQueryParams {
-  let period = 10 // Current EVA executive snapshot is October.
+  let period = FINANCE_MAX_CUTOFF_MONTH
   if (query.period !== undefined && query.period !== null && query.period !== '') {
-    const p = parseInt(String(query.period), 10)
-    if (!isNaN(p) && p >= 1 && p <= 12) {
+    const p = Number(query.period)
+    if (/^\d+$/.test(String(query.period)) && Number.isInteger(p) && p >= 1 && p <= FINANCE_MAX_CUTOFF_MONTH) {
       period = p
     } else {
-      throw new ProductionApiError('INVALID_QUERY', 'Parameter period harus berupa angka bulan antara 1 dan 12.', { statusCode: 400 })
+      throw new ProductionApiError('INVALID_QUERY', `Parameter period harus berupa angka bulan antara 1 dan ${FINANCE_MAX_CUTOFF_MONTH}.`, { statusCode: 400 })
     }
   }
 
@@ -201,8 +203,8 @@ export function parseFinanceQuery(query: Record<string, unknown>): FinanceQueryP
     if (query[key] === undefined || query[key] === null || query[key] === '') return fallback
     const raw = String(query[key])
     const value = Number(raw)
-    if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < 1 || value > 12) {
-      throw new ProductionApiError('INVALID_QUERY', `${key} harus berupa bulan 1–12.`, { statusCode: 400 })
+    if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < 1 || value > FINANCE_MAX_CUTOFF_MONTH) {
+      throw new ProductionApiError('INVALID_QUERY', `${key} harus berupa bulan 1–${FINANCE_MAX_CUTOFF_MONTH}.`, { statusCode: 400 })
     }
     return value
   }
@@ -289,6 +291,7 @@ export interface IngestedFinanceData {
   evaReadError?: string
   evaSnapshots?: Partial<Record<number, EvaFormatOkResult>>
   evaProfitCutoffs?: EvaProfitCutoff[]
+  diagnostics?: FinanceSourceDiagnostics
   evaRealSdCutoffs?: EvaProfitCutoff[]
   evaGrossProfitCutoffs?: EvaProfitCutoff[]
   evaDetailProfitCutoffs?: EvaProfitCutoff[]
@@ -486,14 +489,21 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
   }
 
   // 4. Parse EVA sheets
+  const evaSnapshotSheetNames = ['FORMAT EVA', 'FORMAT EVA SEPT', 'FORMAT EVA OKT', 'FORMAT EVA NOV', 'FORMAT EVA DES'] as const
+  const latestFormatEvaGrid =
+    evaGrids['FORMAT EVA DES'] ||
+    evaGrids['FORMAT EVA NOV'] ||
+    evaGrids['FORMAT EVA OKT'] ||
+    evaGrids['FORMAT EVA SEPT'] ||
+    evaGrids['FORMAT EVA']
   const evaData = combineEvaData(
-    evaGrids['FORMAT EVA OKT'] || evaGrids['FORMAT EVA'],
+    latestFormatEvaGrid,
     evaGrids['REAL SD'],
     evaGrids['RKAP'],
-    Object.fromEntries(Object.entries(evaGrids).filter(([sheetName]) => !['FORMAT EVA OKT', 'FORMAT EVA SEPT', 'FORMAT EVA', 'REAL SD', 'RKAP'].includes(sheetName)))
+    Object.fromEntries(Object.entries(evaGrids).filter(([sheetName]) => ![...evaSnapshotSheetNames, 'REAL SD', 'RKAP'].includes(sheetName)))
   )
   const evaSnapshots: Partial<Record<number, EvaFormatOkResult>> = {}
-  for (const sheetName of ['FORMAT EVA', 'FORMAT EVA SEPT', 'FORMAT EVA OKT']) {
+  for (const sheetName of evaSnapshotSheetNames) {
     const grid = evaGrids[sheetName]
     if (!grid) continue
     const snapshot = parseEvaFormatOkSheet(grid, sheetName)
@@ -505,7 +515,7 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
   // formula errors or incomplete values, so use the dated August snapshot.
   // Keep each cut-off on one source instead of mixing estate rows across tabs.
   const detailProfitCutoffs = Object.entries(evaGrids)
-    .filter(([sheetName]) => !['FORMAT EVA', 'FORMAT EVA SEPT', 'FORMAT EVA OKT', 'REAL SD', 'RKAP'].includes(sheetName))
+    .filter(([sheetName]) => ![...evaSnapshotSheetNames, 'REAL SD', 'RKAP'].includes(sheetName))
     .flatMap(([sheetName, grid]) => parseEvaProfitDetailCutoffs(grid, sheetName))
   const realSdProfitCutoffs = evaGrids['REAL SD']
     ? parseEvaProfitRealSdCutoffs(evaGrids['REAL SD'], detailProfitCutoffs) : []
@@ -528,7 +538,7 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
     if (!realSdMonths.has(cutoff.month)) continue
     cutoff.warnings = [...(cutoff.warnings ?? []), 'REAL SD digunakan karena total bulan ini berbeda dari tab detail.']
   }
-  const snapshotProfitCutoffs = ['FORMAT EVA', 'FORMAT EVA SEPT', 'FORMAT EVA OKT']
+  const snapshotProfitCutoffs = evaSnapshotSheetNames
     .flatMap((sheetName) => evaGrids[sheetName]
       ? parseEvaProfitSnapshotCutoffs(evaGrids[sheetName], sheetName) : [])
   const evaProfitCutoffs = [
@@ -558,7 +568,7 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
     ]
   }
   const operatingRkapAudit: NonNullable<IngestedFinanceData['operatingRkapAudit']> = {}
-  for (const month of [8, 9, 10]) {
+  for (const month of [8, 9, 10, 11, 12]) {
     if (!evaSnapshots[month]) continue
     const audits = new Map<FinanceCommodity, EvaOperatingRkapAudit>()
     for (const { id } of FINANCE_COMMODITY_LIST) {
@@ -587,6 +597,91 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
     }
   }
 
+  const extractRangeEndRow = (range: string): number | null => {
+    const match = /:([A-Za-z]+)([1-9][0-9]*)$/.exec(range.trim())
+    return match ? parseInt(match[2]!, 10) : null
+  }
+
+  const sheetDiagnostics: FinanceSheetDiagnostic[] = []
+  const warnings: string[] = []
+  const truncationRiskSheets: string[] = []
+
+  let lm13RowsRead = 0
+  let lm13SheetsRead = 0
+  for (const sheet of config.lm13Sheets) {
+    const grid = lm13Grids[sheet.sheetName] || []
+    const rowsRead = grid.length
+    lm13RowsRead += rowsRead
+    if (rowsRead > 0) lm13SheetsRead++
+    const endRow = extractRangeEndRow(sheet.range)
+    const truncationRisk = endRow !== null && rowsRead >= endRow
+    if (truncationRisk) {
+      truncationRiskSheets.push(`LM13 · ${sheet.sheetName}`)
+      warnings.push(`Sheet LM13 "${sheet.sheetName}" membaca ${rowsRead} baris (mencapai batas range ${sheet.range}); risiko terpotong.`)
+    }
+    sheetDiagnostics.push({
+      workbook: 'lm13',
+      sheetName: sheet.sheetName,
+      range: sheet.range,
+      rowsRead,
+      status: rowsRead > 0 ? 'ok' : 'empty',
+      truncationRisk,
+    })
+  }
+
+  let evaRowsRead = 0
+  let evaSheetsRead = 0
+  for (let i = 0; i < config.evaSheets.length; i++) {
+    const sheet = config.evaSheets[i]!
+    const res = evaResults[i]
+    const failed = !res || res.status === 'rejected'
+    const grid = !failed && !evaReadError ? (evaGrids[sheet.sheetName] || []) : []
+    const rowsRead = grid.length
+    evaRowsRead += rowsRead
+    if (!failed && rowsRead > 0) evaSheetsRead++
+    const endRow = extractRangeEndRow(sheet.range)
+    const truncationRisk = !failed && endRow !== null && rowsRead >= endRow
+    if (truncationRisk) {
+      truncationRiskSheets.push(`EVA · ${sheet.sheetName}`)
+      warnings.push(`Sheet EVA "${sheet.sheetName}" membaca ${rowsRead} baris (mencapai batas range ${sheet.range}); risiko terpotong.`)
+    }
+    sheetDiagnostics.push({
+      workbook: 'eva',
+      sheetName: sheet.sheetName,
+      range: sheet.range,
+      rowsRead,
+      status: failed ? 'failed' : rowsRead > 0 ? 'ok' : 'empty',
+      truncationRisk,
+    })
+  }
+
+  if (evaReadError) {
+    warnings.unshift(evaReadError)
+  }
+
+  const commoditiesDetected = Array.from(new Set(allLm13Records.map((r) => r.commodity)))
+  const estatesDetected = new Set(
+    allLm13Records.filter((r) => !r.isRegionalConsolidated && !r.isSpecialAllocation).map((r) => r.estateName)
+  ).size
+
+  const diagnostics: FinanceSourceDiagnostics = {
+    totalRowsRead: lm13RowsRead + evaRowsRead,
+    evaRowsRead,
+    lm13RowsRead,
+    evaSheetsRead,
+    evaSheetsConfigured: config.evaSheets.length,
+    lm13SheetsRead,
+    lm13SheetsConfigured: config.lm13Sheets.length,
+    lm13RecordCount: allLm13Records.length,
+    commoditiesDetected,
+    estatesDetected,
+    evaStatus: evaReadError ? 'degraded' : 'ok',
+    evaReadError: evaReadError ?? null,
+    truncationRiskSheets,
+    warnings,
+    sheets: sheetDiagnostics,
+  }
+
   const result: IngestedFinanceData = {
     lm13Records: allLm13Records,
     evaData,
@@ -597,6 +692,7 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
     evaGrossProfitCutoffs,
     evaDetailProfitCutoffs: detailProfitCutoffs,
     operatingRkapAudit,
+    diagnostics,
     retrievedAt: new Date().toISOString(),
   }
 
@@ -610,7 +706,80 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
 
 const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 
-export function buildPeriodMeta(period: number, basis: FinancePeriodBasis, commodity: FinanceCommodity | 'all', estate: string = 'all'): FinancePeriodMeta {
+export function detectFinanceMonthCompleteness(ingested?: IngestedFinanceData) {
+  const completeMonths: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const partialMonths: number[] = [10]
+  const unavailableMonths: number[] = []
+
+  if (!ingested) {
+    return {
+      availableMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      completeMonths,
+      partialMonths,
+      unavailableMonths: [11, 12],
+    }
+  }
+
+  for (const month of [11, 12]) {
+    const lm13Commodities = new Set<FinanceCommodity>()
+    for (const record of ingested.lm13Records) {
+      if (record.month !== month || record.isRegionalConsolidated) continue
+      const mReal = record.monthly.real
+      const hasMonthlyReal =
+        (mReal.cashCost !== null && mReal.cashCost !== 0) ||
+        (mReal.totalProductionCost !== null && mReal.totalProductionCost !== 0) ||
+        (mReal.dryProductionKg !== null && mReal.dryProductionKg !== 0)
+      if (hasMonthlyReal) {
+        lm13Commodities.add(record.commodity)
+      }
+    }
+
+    const hasEvaSnapshot = Boolean(ingested.evaSnapshots?.[month])
+    const hasEvaCutoff = Boolean(
+      ingested.evaProfitCutoffs?.some((c) => c.month === month && (c.status === 'complete' || c.status === 'partial')) ||
+      ingested.evaGrossProfitCutoffs?.some((c) => c.month === month && (c.status === 'complete' || c.status === 'partial'))
+    )
+    const hasEvaRealSd = Boolean(
+      ingested.evaData.realSd?.records?.some((r) => {
+        const val = r.monthlySales?.[month]
+        return val !== null && val !== undefined && Number.isFinite(val) && val !== 0
+      })
+    )
+
+    if (lm13Commodities.size > 0 || hasEvaSnapshot || hasEvaCutoff || hasEvaRealSd) {
+      if (lm13Commodities.size === FINANCE_COMMODITY_LIST.length && hasEvaSnapshot) {
+        completeMonths.push(month)
+      } else {
+        partialMonths.push(month)
+      }
+    } else {
+      unavailableMonths.push(month)
+    }
+  }
+
+  const availableMonths = [...completeMonths, ...partialMonths].sort((a, b) => a - b)
+  return {
+    availableMonths,
+    completeMonths: completeMonths.sort((a, b) => a - b),
+    partialMonths: partialMonths.sort((a, b) => a - b),
+    unavailableMonths: unavailableMonths.sort((a, b) => a - b),
+  }
+}
+
+export function buildPeriodMeta(
+  period: number,
+  basis: FinancePeriodBasis,
+  commodity: FinanceCommodity | 'all',
+  estate: string = 'all',
+  ingested?: IngestedFinanceData
+): FinancePeriodMeta {
+  const completeness = detectFinanceMonthCompleteness(ingested)
+  const dataStatus: FinanceDataStatus = completeness.completeMonths.includes(period)
+    ? 'complete'
+    : completeness.partialMonths.includes(period)
+      ? 'partial'
+      : 'unavailable'
+
   return {
     year: 2026,
     month: period,
@@ -619,13 +788,8 @@ export function buildPeriodMeta(period: number, basis: FinancePeriodBasis, commo
     comparisonMode: 'rkap',
     selectedCommodity: commodity,
     selectedEstate: estate,
-    dataStatus: period === 10 ? 'partial' : period <= 9 ? 'complete' : 'unavailable',
-    completeness: {
-      availableMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-      completeMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9],
-      partialMonths: [10],
-      unavailableMonths: [11, 12],
-    },
+    dataStatus,
+    completeness,
   }
 }
 
@@ -2657,7 +2821,7 @@ export async function getFinanceSummaryDashboard(
   const range = params.rangeStart !== undefined || params.rangeEnd !== undefined
   const summaryPayload = range ? buildFinanceSummaryForRange(ingested, params) : buildFinanceSummaryData(ingested, params)
   summaryPayload.profitLoss = buildJulyProfitLoss(ingested, params)
-  const periodMeta = buildPeriodMeta(range ? financeAnalysisWindow(params).end : params.period, params.basis, params.commodity, params.estate)
+  const periodMeta = buildPeriodMeta(range ? financeAnalysisWindow(params).end : params.period, params.basis, params.commodity, params.estate, ingested)
   if (range) periodMeta.analysisRange = { startMonth: financeAnalysisWindow(params).start,
     endMonth: financeAnalysisWindow(params).end, cutoffMonth: params.period }
   if (ingested.evaReadError) periodMeta.dataStatus = 'partial'
@@ -2688,6 +2852,7 @@ export async function getFinanceSummaryDashboard(
         areal: 'HA',
       },
       generatedAt: new Date().toISOString(),
+      diagnostics: ingested.diagnostics,
     },
   }
 }
@@ -2703,7 +2868,7 @@ export async function getFinanceCashCostDashboard(
   const ingested = await ingestFinanceSheets(options)
   const range = params.rangeStart !== undefined || params.rangeEnd !== undefined
   const cashCostPayload = range ? buildFinanceCashCostForRange(ingested, params) : buildFinanceCashCostData(ingested, params)
-  const periodMeta = buildPeriodMeta(range ? financeAnalysisWindow(params).end : params.period, params.basis, params.commodity, params.estate)
+  const periodMeta = buildPeriodMeta(range ? financeAnalysisWindow(params).end : params.period, params.basis, params.commodity, params.estate, ingested)
   if (range) periodMeta.analysisRange = { startMonth: financeAnalysisWindow(params).start,
     endMonth: financeAnalysisWindow(params).end, cutoffMonth: params.period }
 
@@ -2733,6 +2898,7 @@ export async function getFinanceCashCostDashboard(
         areal: 'HA',
       },
       generatedAt: new Date().toISOString(),
+      diagnostics: ingested.diagnostics,
     },
   }
 }

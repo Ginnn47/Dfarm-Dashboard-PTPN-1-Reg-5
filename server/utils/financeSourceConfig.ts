@@ -105,7 +105,7 @@ export const APPROVED_FINANCE_EVA_DETAIL_SHEETS: Record<string, { sheetName: str
   kkBlk: { sheetName: 'KK BLK', defaultRange: 'A1:M245' },
 }
 
-export function isValidSpreadsheetId(value: unknown): value is string {
+export function isValidFinanceSpreadsheetId(value: unknown): value is string {
   if (typeof value !== 'string') return false
   const trimmed = value.trim()
   if (trimmed.length < 10) return false
@@ -120,7 +120,7 @@ export function isValidSpreadsheetId(value: unknown): value is string {
   return /^[A-Za-z0-9_-]+$/.test(trimmed)
 }
 
-export function qualifyRange(sheetName: string, range: string): string {
+export function qualifyFinanceRange(sheetName: string, range: string): string {
   const escapedSheetName = sheetName.replace(/'/g, "''")
   return "'" + escapedSheetName + "'!" + range
 }
@@ -229,7 +229,7 @@ export function getFinanceGoogleSourceConfig(
       ? process.env.NUXT_GOOGLE_SHEETS_FINANCE_EVA_SPREADSHEET_ID.trim()
       : '')
 
-  if (!isValidSpreadsheetId(rawEvaSpreadsheetId)) {
+  if (!isValidFinanceSpreadsheetId(rawEvaSpreadsheetId)) {
     throw new ProductionApiError(
       'SOURCE_NOT_CONFIGURED',
       'Sumber Google Sheets Finance EVA Laba Rugi belum dikonfigurasi lengkap atau Spreadsheet ID tidak valid di server.',
@@ -245,7 +245,7 @@ export function getFinanceGoogleSourceConfig(
       ? process.env.NUXT_GOOGLE_SHEETS_FINANCE_LM13_SPREADSHEET_ID.trim()
       : '')
 
-  if (!isValidSpreadsheetId(rawLm13SpreadsheetId)) {
+  if (!isValidFinanceSpreadsheetId(rawLm13SpreadsheetId)) {
     throw new ProductionApiError(
       'SOURCE_NOT_CONFIGURED',
       'Sumber Google Sheets Finance LM13 Biaya Produksi belum dikonfigurasi lengkap atau Spreadsheet ID tidak valid di server.',
@@ -276,7 +276,7 @@ export function getFinanceGoogleSourceConfig(
       workbook: 'lm13',
       sheetName: approved.sheetName,
       range,
-      qualifiedRange: qualifyRange(approved.sheetName, range),
+      qualifiedRange: qualifyFinanceRange(approved.sheetName, range),
       isPrimaryMapping: true,
     })
   }
@@ -306,7 +306,7 @@ export function getFinanceGoogleSourceConfig(
       workbook: 'eva',
       sheetName: approved.sheetName,
       range,
-      qualifiedRange: qualifyRange(approved.sheetName, range),
+      qualifiedRange: qualifyFinanceRange(approved.sheetName, range),
       isPrimaryMapping: true,
     })
   }
@@ -319,7 +319,7 @@ export function getFinanceGoogleSourceConfig(
       workbook: 'eva',
       sheetName: o.sheetName,
       range: o.range,
-      qualifiedRange: qualifyRange(o.sheetName, o.range),
+      qualifiedRange: qualifyFinanceRange(o.sheetName, o.range),
       isPrimaryMapping: false,
     })
   }

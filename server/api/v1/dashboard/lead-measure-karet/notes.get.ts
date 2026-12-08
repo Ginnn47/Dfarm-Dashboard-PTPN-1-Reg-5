@@ -1,6 +1,6 @@
 import { getQuery, createError } from 'h3'
 import type { LeadMeasureNotesListResponse, LeadMeasureNoteResponse } from '../../../../../shared/api/leadMeasureNotes.ts'
-import { findLeadMeasureNote, listLeadMeasureNotes } from '../../../../../server/utils/leadMeasureNotes.ts'
+import { findLeadMeasureNote, listLeadMeasureNotes, isValidObservationDate, validateNoteScope } from '../../../../../server/utils/leadMeasureNotes.ts'
 
 function queryString(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() : undefined
@@ -22,12 +22,21 @@ export default defineEventHandler(async (event): Promise<LeadMeasureNoteResponse
   const query = getQuery(event)
   const scope = { reportingYear: requiredYear(query.reportingYear), gardenId: requiredGarden(query.gardenId) }
   try {
-    const date = queryString(query.date)
+    validateNoteScope(scope)
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: 'Tahun pelaporan atau konteks kebun tidak valid.' })
+  }
+  const date = queryString(query.date)
+  const month = Number(queryString(query.month))
+  if (query.date !== undefined ? !isValidObservationDate(date) : !Number.isInteger(month) || month < 1 || month > 12) {
+    throw createError({ statusCode: 400, statusMessage: 'Tanggal atau bulan pengamatan tidak valid.' })
+  }
+  try {
     if (date) return { data: { note: await findLeadMeasureNote(scope, date) } }
-    const month = Number(queryString(query.month))
     const notes = await listLeadMeasureNotes(scope, month)
     return { data: { notes, count: notes.length } }
   } catch (error) {
-    throw createError({ statusCode: 400, statusMessage: error instanceof Error ? error.message : 'Parameter catatan tidak valid.' })
+    console.error('[Lead Measure Notes] Storage read failed', error)
+    throw createError({ statusCode: 500, statusMessage: 'Catatan Lead Measure tidak dapat dimuat.' })
   }
 })

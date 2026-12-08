@@ -1,3 +1,4 @@
+import { createAppScopedStore } from '../../utils/appScopedStore.ts'
 ﻿import { getMasterAfdelingName, formatAfdelingName, isRawAfdelingCode } from '../reference/afdelingMaster.ts'
 import { normalizePhase } from '../../utils/onFarmWorkbookParser.ts'
 import { ref, computed } from 'vue'
@@ -60,26 +61,6 @@ function readOnFarmSourceError(error: unknown): { code: string | null; message: 
 }
 
 // Module-level reactive singleton state (preserved across components & routes)
-const budgetPlans = ref<OnFarmBudgetPlan[]>([])
-const transactions = ref<OnFarmActualTransaction[]>([])
-const mappings = ref<OnFarmProjectMapping[]>([])
-const metadata = ref<OnFarmSourceMetadata | (OnFarmSourceMeta & { fileName?: string; uploadedAt?: string }) | null>(null)
-const reconciliation = ref<OnFarmReconciliationResult | null>(null)
-const diagnostics = ref<OnFarmParserDiagnostics | null>(null)
-const isLoaded = ref<boolean>(false)
-const isCustomDataActive = ref<boolean>(false)
-const isHydrated = ref<boolean>(false)
-
-// Remote state
-const activeSourceType = ref<'development' | 'google-sheets'>('development')
-const isLoadingRemote = ref<boolean>(false)
-const isRemoteError = ref<boolean>(false)
-const remoteErrorMessage = ref<string | null>(null)
-const remoteErrorCode = ref<string | null>(null)
-const remoteValidation = ref<OnFarmValidationSummary | null>(null)
-const remoteSourceStatus = ref<OnFarmSourceStatus | null>(null)
-let activeRemoteRequest: Promise<OnFarmDataset> | null = null
-
 /**
  * Sanitasi & migrasi otomatis snapshot data On-Farm jika tersimpan dari parser versi lama
  */
@@ -156,7 +137,27 @@ function sanitizeOnFarmSnapshot(parsed: any) {
   return parsed
 }
 
-export function useOnFarmStore() {
+function createOnFarmStore() {
+  const budgetPlans = ref<OnFarmBudgetPlan[]>([])
+  const transactions = ref<OnFarmActualTransaction[]>([])
+  const mappings = ref<OnFarmProjectMapping[]>([])
+  const metadata = ref<OnFarmSourceMetadata | (OnFarmSourceMeta & { fileName?: string; uploadedAt?: string }) | null>(null)
+  const reconciliation = ref<OnFarmReconciliationResult | null>(null)
+  const diagnostics = ref<OnFarmParserDiagnostics | null>(null)
+  const isLoaded = ref<boolean>(false)
+  const isCustomDataActive = ref<boolean>(false)
+  const isHydrated = ref<boolean>(false)
+
+  // Remote state
+  const activeSourceType = ref<'development' | 'google-sheets'>('development')
+  const isLoadingRemote = ref<boolean>(false)
+  const isRemoteError = ref<boolean>(false)
+  const remoteErrorMessage = ref<string | null>(null)
+  const remoteErrorCode = ref<string | null>(null)
+  const remoteValidation = ref<OnFarmValidationSummary | null>(null)
+  const remoteSourceStatus = ref<OnFarmSourceStatus | null>(null)
+  let activeRemoteRequest: Promise<OnFarmDataset> | null = null
+
   const activeBudgetPlans = computed(() => budgetPlans.value)
   const activeTransactions = computed(() => transactions.value)
   const activeMappings = computed(() => mappings.value)
@@ -520,6 +521,8 @@ export function useOnFarmStore() {
     resetOnFarmData,
   }
 }
+
+export const useOnFarmStore = createAppScopedStore(createOnFarmStore)
 
 export function initOnFarmStore(force = false): boolean {
   return useOnFarmStore().initOnFarmStore(force)

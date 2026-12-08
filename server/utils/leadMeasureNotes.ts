@@ -45,7 +45,9 @@ export function validateNoteContent(content: unknown): string {
 
 async function readNotes(storage: NotesStorage): Promise<LeadMeasureDailyNote[]> {
   const value = await storage.getItem(STORAGE_KEY)
-  return Array.isArray(value) ? value.filter((item): item is LeadMeasureDailyNote => Boolean(item && typeof item === 'object')) : []
+  if (value == null) return []
+  if (!Array.isArray(value)) throw new Error('Invalid Lead Measure notes storage data')
+  return value.filter((item): item is LeadMeasureDailyNote => Boolean(item && typeof item === 'object'))
 }
 
 export async function findLeadMeasureNote(

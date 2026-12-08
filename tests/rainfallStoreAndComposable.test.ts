@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nextTick } from 'vue'
+import { effectScope } from 'vue'
 import {
   RAINFALL_STORAGE_KEY,
   deserializeRainfallDataset,
@@ -12,7 +12,8 @@ import {
   buildDailyBucketCsv,
   useRainfallDashboard,
 } from '../app/composables/useRainfallDashboard.ts'
-import { useDataSource } from '../app/composables/useDataSource.ts'
+import { buildRainfallDailyExtremeAlerts, sortRainfallDashboardAlerts } from '../shared/rainfall/alerts.ts'
+import { computeRainfallDashboard } from '../shared/rainfall/calculator.ts'
 import type { RainfallDailyMonthBucket, RainfallWorkbookParseResult } from '../app/data/rainfall/types.ts'
 
 function installMockLocalStorage() {
@@ -182,38 +183,50 @@ test('Rainfall Store: supports multi-year merge vs replace, localStorage persist
   assert.equal(store.localDataset.value.metadata.label, 'Data Contoh Lokal (Development Baseline)')
 })
 
-test('Rainfall Composable: honest remote error handling never falls back silently to development data', async () => {
+test('Rainfall Composable: remote errors leave data unavailable', async () => {
   installMockLocalStorage()
-  const { setActiveSource } = useDataSource()
-  const store = useRainfallStore()
-  store.resetRainfallData(true)
-
-  // Start in development mode => reactive local computation works
-  setActiveSource('development')
-  const dashboard = useRainfallDashboard()
-  assert.ok(dashboard.dashboardData.value)
-  assert.equal(dashboard.dashboardData.value.source.id, 'development')
-  assert.equal(dashboard.isError.value, false)
-
-  // Switch to google-sheets with failing $fetch => MUST show honest error and null data (no silent fallback!)
-  const prevFetch = (globalThis as any).$fetch
-  ;(globalThis as any).$fetch = async () => {
-    const err: any = new Error('Server 503')
-    err.data = { error: { message: 'Sumber Google Sheets Curah Hujan belum dikonfigurasi di server.' } }
-    throw err
-  }
-
+  const oldFetch = Reflect.get(globalThis, '$fetch')
+  const scope = effectScope()
+  Reflect.set(globalThis, '$fetch', async () => {
+    throw { data: { error: { message: 'Sumber Google Sheets Curah Hujan belum dikonfigurasi di server.' } } }
+  })
   try {
-    setActiveSource('google-sheets')
-    await nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 25))
-
+    const dashboard = scope.run(useRainfallDashboard)!
+    await dashboard.refresh()
     assert.equal(dashboard.isError.value, true)
-    assert.equal(dashboard.dashboardData.value, null, 'Must NEVER silently substitute mock data when google-sheets fails')
+    assert.equal(dashboard.dashboardData.value, null)
     assert.ok(dashboard.sourceError.value?.includes('belum dikonfigurasi'))
   } finally {
-    ;(globalThis as any).$fetch = prevFetch
-    setActiveSource('development')
+    scope.stop()
+    if (oldFetch === undefined) Reflect.deleteProperty(globalThis, '$fetch')
+    else Reflect.set(globalThis, '$fetch', oldFetch)
+  }
+})
+
+test('Rainfall analytics shows one extreme alert per date and respects filters', () => {
+  installMockLocalStorage()
+  const store = useRainfallStore()
+  const workbook = makeParsedWorkbook(2024, 180)
+  const firstDay = workbook.observations[0]!
+  workbook.observations.push(
+    { ...firstDay, day: 3, dateIso: '2024-01-03', rainfallMm: 150 },
+    { ...firstDay, day: 4, dateIso: '2024-01-04', rainfallMm: 151 },
+    { ...firstDay, month: 2, dateIso: '2024-02-01', rainfallMm: 164 },
+  )
+  try {
+    store.applyParsedWorkbook(workbook, 'replace')
+    const dataset = store.localDataset.value
+    const extremeDates = (bulanAkhir: number, kebun?: string) => {
+      const { data } = computeRainfallDashboard({ ...dataset, availableYears: dataset.yearsLoaded,
+        source: { id: 'development', label: dataset.metadata.label, connectionStatus: 'available' },
+        query: { tahun: 2024, bulanAwal: 1, bulanAkhir, kebun, agregasi: 'avg' } })
+      return sortRainfallDashboardAlerts(buildRainfallDailyExtremeAlerts(data.dailyBuckets)).map(({ dateIso }) => dateIso)
+    }
+    assert.deepEqual(extremeDates(12), ['2024-02-01', '2024-01-04', '2024-01-01'])
+    assert.deepEqual(extremeDates(1), ['2024-01-04', '2024-01-01'])
+    assert.deepEqual(extremeDates(1, '5K31'), [])
+  } finally {
+    store.resetRainfallData(true)
   }
 })
 

@@ -1,6 +1,5 @@
 ﻿import { ref, computed, type Ref } from 'vue'
 import {
-  availableDataSourcesMeta,
   getDataSource,
   DASHBOARD_DOMAINS,
   DEFAULT_DOMAIN_CONFIGS,
@@ -16,13 +15,14 @@ import type {
 
 export const DATA_SOURCE_STORAGE_KEY = 'dfarm_selected_source_v1'
 export const ONFARM_SOURCE_STORAGE_KEY = 'dfarm_domain_source_onfarm_v1'
-export const VALID_SOURCE_IDS: readonly DataSourceId[] = ['development', 'google-sheets'] as const
-export const DEFAULT_SOURCE_ID: DataSourceId = 'development'
+export const VALID_SOURCE_IDS: readonly DataSourceId[] = ['google-sheets'] as const
+export const DEFAULT_SOURCE_ID: DataSourceId = 'google-sheets'
 
 // In-memory fallback map for non-Nuxt execution contexts (e.g. standalone Node unit tests)
 const fallbackStateMap = new Map<string, Ref<any>>()
 
 function useSafeState<T>(key: string, init: () => T): Ref<T> {
+  if (import.meta.server || import.meta.client) return useState(key, init)
   if (typeof (globalThis as any).useState === 'function') {
     return (globalThis as any).useState(key, init)
   }
@@ -111,7 +111,7 @@ function getInitialOnFarmSource(): DataSourceId {
   return DEFAULT_SOURCE_ID
 }
 
-let isInitialized = false
+const useInitializationState = () => useSafeState('dfarm-source-initialized', () => false)
 
 /**
  * Restore persisted data source selection from cookie and/or localStorage.
@@ -123,10 +123,11 @@ let isInitialized = false
  * - Invalid or corrupted values in storage are safely ignored without throwing or clearing storage.
  */
 export function initDataSourceStore(force = false): boolean {
-  if (isInitialized && !force) return true
+  const initialized = useInitializationState()
+  if (initialized.value && !force) return true
 
-  let restoredSource: DataSourceId | null = null
-  let restoredOnFarmSource: DataSourceId | null = null
+  let restoredSource: DataSourceId | null = DEFAULT_SOURCE_ID
+  let restoredOnFarmSource: DataSourceId | null = DEFAULT_SOURCE_ID
 
   // 1. Check Nuxt Cookie
   const cookie = getSafeCookie()
@@ -170,9 +171,9 @@ export function initDataSourceStore(force = false): boolean {
   const activeSourceIdState = useSafeState<DataSourceId>('dfarm-global-active-source-id', () => restoredSource || DEFAULT_SOURCE_ID)
   const domainSources = useSafeState<Record<DashboardDomainId, DataSourceId>>('domain-active-sources', () => ({
     production: restoredSource || DEFAULT_SOURCE_ID,
-    finance: 'development',
+    finance: 'google-sheets',
     'investment-on-farm': restoredOnFarmSource || DEFAULT_SOURCE_ID,
-    'investment-off-farm': 'development',
+    'investment-off-farm': 'google-sheets',
   }))
   const domainConfigs = useSafeState<Record<DashboardDomainId, DomainSourceConfig>>('domain-source-configs', () => ({
     production: { ...DEFAULT_DOMAIN_CONFIGS.production },
@@ -201,7 +202,7 @@ export function initDataSourceStore(force = false): boolean {
     }
   }
 
-  isInitialized = true
+  initialized.value = true
   return true
 }
 
@@ -254,9 +255,9 @@ export function resetDataSourceToDefault(): void {
   const activeSourceIdState = useSafeState<DataSourceId>('dfarm-global-active-source-id', () => DEFAULT_SOURCE_ID)
   const domainSources = useSafeState<Record<DashboardDomainId, DataSourceId>>('domain-active-sources', () => ({
     production: DEFAULT_SOURCE_ID,
-    finance: 'development',
+    finance: 'google-sheets',
     'investment-on-farm': DEFAULT_SOURCE_ID,
-    'investment-off-farm': 'development',
+    'investment-off-farm': 'google-sheets',
   }))
   const domainConfigs = useSafeState<Record<DashboardDomainId, DomainSourceConfig>>('domain-source-configs', () => ({
     production: { ...DEFAULT_DOMAIN_CONFIGS.production },
@@ -297,7 +298,7 @@ export function resetDataSourceToDefault(): void {
   }
 
   fallbackStateMap.clear()
-  isInitialized = false
+  useInitializationState().value = false
 }
 
 /**
@@ -305,7 +306,7 @@ export function resetDataSourceToDefault(): void {
  * Selection is persistent across browser refresh, navigation, and server restart.
  */
 export function useDataSource() {
-  if (typeof window !== 'undefined' && !isInitialized) {
+  if (typeof window !== 'undefined' && !useInitializationState().value) {
     initDataSourceStore()
   }
 
@@ -318,9 +319,9 @@ export function useDataSource() {
   // Domain sources map
   const domainSources = useSafeState<Record<DashboardDomainId, DataSourceId>>('domain-active-sources', () => ({
     production: activeSourceIdState.value || DEFAULT_SOURCE_ID,
-    finance: 'development',
+    finance: 'google-sheets',
     'investment-on-farm': getInitialOnFarmSource(),
-    'investment-off-farm': 'development',
+    'investment-off-farm': 'google-sheets',
   }))
 
   // Domain configurations map
@@ -339,9 +340,8 @@ export function useDataSource() {
     },
   })
 
-  const activeSource = computed<ProductionDataSource>(() => {
-    return getDataSource(activeSourceId.value)
-  })
+  const sheetsSource = getDataSource(DEFAULT_SOURCE_ID)
+  const activeSource = computed<ProductionDataSource>(() => sheetsSource)
 
   const activeMeta = computed<ProductionDataSourceMeta>(() => {
     return activeSource.value.meta
@@ -382,9 +382,7 @@ export function useDataSource() {
     return domainSources.value[activeDomainId.value] || DEFAULT_SOURCE_ID
   })
 
-  const currentDomainSource = computed<ProductionDataSource>(() => {
-    return getDataSource(currentDomainActiveSourceId.value)
-  })
+  const currentDomainSource = activeSource
 
   const currentDomainSourceMeta = computed<ProductionDataSourceMeta>(() => {
     return currentDomainSource.value.meta
@@ -442,7 +440,7 @@ export function useDataSource() {
     activeSource,
     activeMeta,
     activeSourceMeta: activeMeta,
-    availableSources: availableDataSourcesMeta,
+    availableSources: [sheetsSource.meta],
     isAvailable,
     isNotConnected,
     setActiveSource,

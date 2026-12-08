@@ -1,10 +1,20 @@
 ﻿<script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { useMediaQuery, useScrollLock } from '@vueuse/core'
 import AppHeader from './AppHeader.vue'
 import AppSidebar from './AppSidebar.vue'
 import { useSidebar } from '~/composables/useSidebar'
 
 const navigationOpen = ref(false)
+const isDesktop = useMediaQuery('(min-width: 1024px)')
+const body = ref<HTMLElement | null>(null)
+const scrollLocked = useScrollLock(body)
+onMounted(() => { body.value = document.body })
+watch([navigationOpen, isDesktop], ([open, desktop]) => {
+  scrollLocked.value = open && !desktop
+  if (desktop) navigationOpen.value = false
+})
+onUnmounted(() => { scrollLocked.value = false })
 const { isCollapsed } = useSidebar()
 const route = useRoute()
 
@@ -29,7 +39,7 @@ function closeNavigation() {
       class="min-h-screen min-w-0 flex flex-col transition-all duration-200"
       :class="isCollapsed ? 'lg:pl-20' : 'lg:pl-72'"
     >
-      <AppHeader class="shrink-0" @toggle-navigation="navigationOpen = true" />
+      <AppHeader :navigation-open="navigationOpen" class="shrink-0" @toggle-navigation="navigationOpen = true" />
       <main class="app-content-width mx-auto min-w-0" :class="route.path === '/' ? 'flex flex-1 flex-col min-h-0' : 'py-6 lg:py-8'">
         <slot />
       </main>

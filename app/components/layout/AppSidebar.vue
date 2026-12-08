@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useSidebar } from '~/composables/useSidebar'
 import {
   DashboardSquare02Icon,
@@ -34,10 +35,13 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const desktopMedia = useMediaQuery('(min-width: 1024px)')
+const mounted = ref(false)
+const isDesktop = computed(() => mounted.value && desktopMedia.value)
 const route = useRoute()
 const { isCollapsed } = useSidebar()
 
-const isDesktopCollapsed = computed(() => isCollapsed.value && !props.mobileOpen)
+const isDesktopCollapsed = computed(() => isDesktop.value && isCollapsed.value)
 
 // State for Compact Mode Side Popup (Flyout)
 const activeFlyoutItem = ref<NavigationItem | null>(null)
@@ -134,12 +138,14 @@ function onDocumentClick(event: MouseEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && props.mobileOpen) emit('close')
   if (event.key === 'Escape' && activeFlyoutItem.value) {
     activeFlyoutItem.value = null
   }
 }
 
 onMounted(() => {
+  mounted.value = true
   if (typeof document !== 'undefined') {
     document.addEventListener('click', onDocumentClick)
     document.addEventListener('keydown', onKeydown)
@@ -177,11 +183,13 @@ watch(isDesktopCollapsed, (collapsed) => {
   />
 
   <aside
+    id="app-navigation"
+    :inert="!isDesktop && !mobileOpen"
     class="fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/90 bg-white transition-all duration-200 lg:z-30"
     :class="[
       sidebarClasses,
       isDesktopCollapsed ? 'lg:w-20' : 'lg:w-72',
-      'w-72'
+      'w-72 max-w-[calc(100vw-2rem)]'
     ]"
     aria-label="Primary navigation"
   >

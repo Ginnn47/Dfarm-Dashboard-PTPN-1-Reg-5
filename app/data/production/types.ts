@@ -136,6 +136,22 @@ export interface ProductionDataSourceMeta {
   errorCode?: string
   errorMessage?: string
   note?: string
+  validationSummary?: {
+    totalRows: number
+    acceptedRows: number
+    rejectedRows: number
+    warningCount: number
+    sheets?: Array<{
+      sheetName: string
+      reportingYear: number
+      excludedFromCanonical: boolean
+      blankRows: number
+      nonBlankRows: number
+      candidateRows: number
+      acceptedRows: number
+      rejectedRows: number
+    }>
+  }
 }
 
 export interface ProductionDataSource {

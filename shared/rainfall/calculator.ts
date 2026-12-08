@@ -7,6 +7,8 @@ import type {
   RainfallDailyObservation,
   RainfallDashboardMeta,
   RainfallDashboardPayload,
+  RainfallClimateMonthlyDistribution,
+  RainfallClimateDistributionBucket,
   RainfallDashboardQuery,
   RainfallEstateSummary,
   RainfallMonthClassification,
@@ -15,6 +17,7 @@ import type {
   RainfallReportingStatus,
   RainfallSchmidtFergusonType,
 } from '../api/rainfall.ts'
+import { buildRainfallMonthlyAlerts } from './alerts.ts'
 import {
   INDONESIAN_MONTH_LABELS,
   classifyDailyBmkg,
@@ -77,6 +80,88 @@ export function classifyMonthRainfall(rainfallMm: number): RainfallMonthClassifi
   if (rainfallMm < 60) return 'kering'
   if (rainfallMm <= 100) return 'lembap'
   return 'basah'
+}
+
+/** Counts each observed estate-year-month once, before any regional averaging. */
+export function summarizeClimateMonthlyDistribution(
+  summaries: ReadonlyArray<Pick<RainfallEstateSummary, 'year' | 'monthlyTotals'>>,
+): RainfallClimateMonthlyDistribution {
+  const byYear = new Map<number, RainfallClimateDistributionBucket>()
+  const byMonth = new Map<number, RainfallClimateDistributionBucket>()
+  const emptyBucket = (): RainfallClimateDistributionBucket => ({
+    basah: 0, lembap: 0, kering: 0, totalObserved: 0,
+    basahPercent: 0, lembapPercent: 0, keringPercent: 0,
+  })
+  for (const summary of summaries) {
+    for (let index = 0; index < summary.monthlyTotals.length; index++) {
+      const value = summary.monthlyTotals[index]
+      if (value === null || value === undefined || !Number.isFinite(value)) continue
+      const month = index + 1
+      if (!byYear.has(summary.year)) byYear.set(summary.year, { ...emptyBucket(), year: summary.year })
+      if (!byMonth.has(month)) byMonth.set(month, { ...emptyBucket(), month })
+      const category = classifyMonthRainfall(value)
+      for (const bucket of [byYear.get(summary.year)!, byMonth.get(month)!]) {
+        bucket[category]++
+        bucket.totalObserved++
+      }
+    }
+  }
+  const finalize = (buckets: Map<number, RainfallClimateDistributionBucket>) =>
+    [...buckets.entries()].sort(([a], [b]) => a - b).map(([, bucket]) => ({
+      ...bucket,
+      basahPercent: round1(bucket.basah / bucket.totalObserved * 100),
+      lembapPercent: round1(bucket.lembap / bucket.totalObserved * 100),
+      keringPercent: round1(bucket.kering / bucket.totalObserved * 100),
+    }))
+  return { byYear: finalize(byYear), byMonth: finalize(byMonth) }
+}
+
+export interface RainfallEstateOverview extends RainfallEstateSummary {
+  history: RainfallEstateSummary[]
+  observedYears: number
+  hasDailyPeak: boolean
+}
+
+/** One comparable point per estate; annual totals are averaged over observed years. */
+export function summarizeRainfallEstatesByPeriod(
+  summaries: ReadonlyArray<RainfallEstateSummary>,
+): RainfallEstateOverview[] {
+  const grouped = new Map<string, RainfallEstateSummary[]>()
+  for (const summary of summaries) {
+    const list = grouped.get(summary.estateCode) ?? []
+    list.push(summary)
+    grouped.set(summary.estateCode, list)
+  }
+  return [...grouped.entries()].map(([, rows]) => {
+    const history = [...rows].sort((a, b) => a.year - b.year)
+    const observed = history.filter((row) => row.monthsReported > 0)
+    const base = history[history.length - 1]!
+    const count = observed.length
+    const totalCh = observed.reduce((sum, row) => sum + row.totalRainfallMm, 0)
+    const totalHh = observed.reduce((sum, row) => sum + row.totalRainyDays, 0)
+    const peaks = history.filter((row) => row.maxDailyDateIso !== null)
+      .sort((a, b) => b.maxDailyMm - a.maxDailyMm)
+    const peak = peaks[0]
+    const averageCh = count > 0 ? totalCh / count : 0
+    const averageHh = count > 0 ? totalHh / count : 0
+    const overview: RainfallEstateOverview = {
+      ...base,
+      totalRainfallMm: round2(averageCh),
+      totalRainyDays: round2(averageHh),
+      intensityMmPerDay: totalHh > 0 ? round2(totalCh / totalHh) : null,
+      maxDailyMm: peak?.maxDailyMm ?? 0,
+      maxDailyDateIso: peak?.maxDailyDateIso ?? null,
+      maxDailyBmkg: peak?.maxDailyBmkg ?? null,
+      reportingStatus: count === 0 ? 'blank' : observed.every((row) => row.reportingStatus === 'full') ? 'full' : 'partial',
+      climateType: count === 1 ? observed[0]!.climateType : 'N/A',
+      climateLabel: count === 1 ? observed[0]!.climateLabel : 'Bervariasi menurut tahun',
+      schmidtQ: count === 1 ? observed[0]!.schmidtQ : null,
+      history,
+      observedYears: count,
+      hasDailyPeak: peak !== undefined,
+    }
+    return overview
+  }).sort((a, b) => a.estateCode.localeCompare(b.estateCode))
 }
 
 export function classifySchmidtFerguson(q: number | null): {
@@ -446,7 +531,7 @@ function buildHighlights(monthlySeries: RainfallMonthlyPoint[]): RainfallDashboa
 }
 
 function buildAlerts(estateSummaries: RainfallEstateSummary[]): RainfallAlertItem[] {
-  const alerts: RainfallAlertItem[] = []
+  const alerts = buildRainfallMonthlyAlerts(estateSummaries)
 
   for (const estate of estateSummaries) {
     if (estate.maxDailyMm > 150) {
@@ -459,38 +544,6 @@ function buildAlerts(estateSummaries: RainfallEstateSummary[]): RainfallAlertIte
         title: 'Hujan Ekstrem (>150 mm/hari)',
         detail: `Puncak harian ${estate.maxDailyMm} mm pada ${estate.maxDailyDateIso ?? estate.year}.`,
         metricValue: estate.maxDailyMm,
-      })
-    }
-
-    if (estate.climateType === 'A' || estate.totalRainfallMm >= 3500) {
-      alerts.push({
-        id: `WET|${estate.estateCode}|${estate.year}`,
-        severity: 'WET',
-        estateCode: estate.estateCode,
-        estateName: estate.estateName,
-        year: estate.year,
-        title: 'Curah Hujan Sangat Basah',
-        detail: `Total ${estate.totalRainfallMm} mm dengan ${estate.bulanBasah} bulan basah (Tipe ${estate.climateType}).`,
-        metricValue: estate.totalRainfallMm,
-      })
-    }
-
-    if (
-      estate.bulanKering >= 5
-      || estate.climateType === 'E'
-      || estate.climateType === 'F'
-      || estate.climateType === 'G'
-      || estate.climateType === 'H'
-    ) {
-      alerts.push({
-        id: `DRY|${estate.estateCode}|${estate.year}`,
-        severity: 'DRY',
-        estateCode: estate.estateCode,
-        estateName: estate.estateName,
-        year: estate.year,
-        title: 'Risiko Kekeringan (Bulan Kering Tinggi)',
-        detail: `Tercatat ${estate.bulanKering} bulan kering (<60 mm) dengan tipe iklim ${estate.climateType}.`,
-        metricValue: estate.bulanKering,
       })
     }
   }
@@ -818,6 +871,7 @@ export function computeRainfallDashboard(input: RainfallCalculationInput): Rainf
       monthlySeries,
       polarSeries,
       climateMonthly,
+      climateMonthlyDistribution: summarizeClimateMonthlyDistribution(estateSummaries),
       climateDailyBmkg,
       quadrantEstates,
       estateSummaries,

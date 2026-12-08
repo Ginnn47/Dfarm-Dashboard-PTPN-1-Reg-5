@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { RankingIcon } from '@hugeicons/core-free-icons'
-import type { RainfallEstateSummary } from '../../../../shared/api/rainfall'
+import type { RainfallEstateOverview } from '../../../../shared/rainfall/calculator'
 import {
   formatDateIndoShort,
   formatRainfallInt,
@@ -14,7 +14,7 @@ import {
 } from '~/utils/rainfallPresentation'
 
 const props = defineProps<{
-  estateSummaries: RainfallEstateSummary[]
+  estateSummaries: RainfallEstateOverview[]
   selectedYear: 'ALL' | number
 }>()
 
@@ -26,7 +26,8 @@ const sortTabs: Array<{ key: RainfallRankingSortMode; label: string }> = [
   { key: 'extreme', label: 'Puncak Ekstrem' },
 ]
 
-const rankedEstates = computed(() => sortRainfallRanking(props.estateSummaries, sortMode.value))
+const rankedEstates = computed(() => sortRainfallRanking(props.estateSummaries, sortMode.value)
+  .filter((estate) => sortMode.value !== 'extreme' || estate.hasDailyPeak))
 
 const VISIBLE_ROWS = 10
 const scrollStartIndex = ref(0)
@@ -179,31 +180,31 @@ watch(maxStartIndex, (max) => {
 
 const description = computed(() => {
   if (sortMode.value === 'driest') {
-    return 'Urutan kebun aktif melapor dari total curah hujan terendah (indikasi potensi defisit air).'
+    return 'Satu bar per kebun, diurutkan dari rata-rata curah hujan tahunan terendah.'
   }
   if (sortMode.value === 'extreme') {
-    return 'Urutan kebun aktif melapor berdasarkan rekor curah hujan harian tertinggi (mm/hari).'
+    return 'Diurutkan menurut curah hujan harian maksimum yang teramati (mm/hari). Warna batang mengikuti kategori BMKG harian. Bubble kuadran memakai intensitas rata-rata (mm/HH).'
   }
-  return 'Urutan kebun aktif melapor berdasarkan total volume curah hujan tertinggi pada rentang aktif.'
+  return 'Satu bar per kebun berdasarkan rata-rata curah hujan per tahun teramati.'
 })
 
 const footerText = computed(() => {
   const count = rankedEstates.value.length
   if (count === 0) return 'Belum ada kebun aktif melapor pada filter ini.'
   if (count > 10) {
-    return `Menampilkan Top 10 dari ${count} kebun-tahun aktif melapor · Gunakan scroll mouse atau slider kanan untuk menelusuri sisanya.`
+    return `Menampilkan Top 10 dari ${count} kebun aktif · Gunakan scroll mouse atau slider kanan untuk menelusuri sisanya.`
   }
-  return `Menampilkan seluruh ${count} kebun-tahun aktif melapor (kebun 0 / blank tidak ikut diperingkatkan).`
+  return `Menampilkan seluruh ${count} kebun aktif (kebun tanpa observasi valid tidak ikut diperingkatkan).`
 })
 
-function reportingLabel(status: RainfallEstateSummary['reportingStatus']): string {
+function reportingLabel(status: RainfallEstateOverview['reportingStatus']): string {
   if (status === 'full') return 'Lapor Penuh'
   if (status === 'partial') return 'Parsial'
   if (status === 'all-zero') return 'Semua Nol'
   return 'Belum Lapor'
 }
 
-function resolveBarColor(estate: RainfallEstateSummary): string {
+function resolveBarColor(estate: RainfallEstateOverview): string {
   if (sortMode.value === 'driest') {
     return estate.totalRainfallMm < 1500 ? '#ea580c' : '#f59e0b'
   }
@@ -216,19 +217,9 @@ function resolveBarColor(estate: RainfallEstateSummary): string {
 const chartOption = computed(() => {
   const list = rankedEstates.value
   const isExtreme = sortMode.value === 'extreme'
-  const labels = list.map((e, idx) =>
-    props.selectedYear === 'ALL'
-      ? `#${idx + 1} ${e.estateName} (${e.year})`
-      : `#${idx + 1} ${e.estateName}`,
-  )
+  const labels = list.map((e, idx) => `#${idx + 1} ${e.estateName}`)
 
-  const avgTotalRain = list.length
-    ? list.reduce((sum, e) => sum + e.totalRainfallMm, 0) / list.length
-    : 0
-  const avgMaxDaily = list.length
-    ? list.reduce((sum, e) => sum + e.maxDailyMm, 0) / list.length
-    : 0
-    const maxMetric = Math.max(...list.map((e) => (isExtreme ? e.maxDailyMm : e.totalRainfallMm)), 100)
+  const maxMetric = Math.max(...list.map((e) => (isExtreme ? e.maxDailyMm : e.totalRainfallMm)), 100)
   const xMax = Math.ceil((maxMetric * 1.18) / 50) * 50
 
   const barData = list.map((estate) => {
@@ -267,125 +258,24 @@ const chartOption = computed(() => {
       textStyle: { color: '#0f172a', fontSize: 12 },
       formatter: (params: any) => {
         const item = Array.isArray(params) ? params[0] : params
-        const estate: RainfallEstateSummary | undefined = item?.data?.estate
+        const estate: RainfallEstateOverview | undefined = item?.data?.estate
         if (!estate) return ''
-        const rankNo = (item?.dataIndex ?? 0) + 1
-        const bmkgMeta = getBmkgVisualMeta(estate.maxDailyBmkg)
-        const peakDate = estate.maxDailyDateIso ? formatDateIndoShort(estate.maxDailyDateIso) : '—'
-        const intensity =
-          estate.intensityMmPerDay !== null
-            ? `${formatRainfallNumber(estate.intensityMmPerDay, 1)} mm/HH`
-            : '—'
-        const diffAvgPct =
-          avgTotalRain > 0 ? ((estate.totalRainfallMm - avgTotalRain) / avgTotalRain) * 100 : 0
-        const diffSign = diffAvgPct >= 0 ? '+' : ''
-
-        if (sortMode.value === 'wettest') {
-          const isVeryWet = estate.totalRainfallMm >= 3000
-          const badgeBg = isVeryWet ? '#e0f2fe' : '#ecfdf5'
-          const badgeBorder = isVeryWet ? '#7dd3fc' : '#a7f3d0'
-          const badgeColor = isVeryWet ? '#0369a1' : '#047857'
-          const statusTitle = isVeryWet ? 'Curah Hujan Sangat Tinggi' : 'Curah Hujan Tinggi'
-          const insight = isVeryWet
-            ? `Volume hujan ${diffSign}${formatRainfallNumber(diffAvgPct, 0)}% dari rata-rata kebun aktif (${formatRainfallInt(avgTotalRain)} mm). Perlu perhatian ekstra pada kelancaran drainase, erosi, dan jadwal panen/sadap.`
-            : `Tercatat ${diffSign}${formatRainfallNumber(diffAvgPct, 0)}% dibanding rata-rata kebun aktif (${formatRainfallInt(avgTotalRain)} mm), dengan ritme hujan ${estate.totalRainyDays} hari hujan.`
-
-          return `
-            <div style="min-width:255px">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px;padding-bottom:6px;border-bottom:1px solid #f1f5f9">
-                <div>
-                  <div style="font-size:13.5px;font-weight:800;color:#0f172a">#${rankNo} ${estate.estateName} <span style="font-weight:600;color:#64748b">(${estate.year})</span></div>
-                  <div style="margin-top:3px"><span style="display:inline-block;font-size:10.5px;font-weight:700;color:${badgeColor};background:${badgeBg};border:1px solid ${badgeBorder};border-radius:999px;padding:1px 8px">${statusTitle}</span></div>
-                </div>
-                <span style="font-size:10.5px;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:2px 6px">${estate.estateCode}</span>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:12px;line-height:1.45">
-                <span style="color:#64748b">Total Curah Hujan</span>
-                <strong style="color:#0284c7;font-variant-numeric:tabular-nums">${formatRainfallInt(estate.totalRainfallMm)} mm</strong>
-                <span style="color:#64748b">Frekuensi &amp; Intensitas</span>
-                <strong style="color:#0f172a;font-variant-numeric:tabular-nums">${estate.totalRainyDays} HH (${intensity})</strong>
-                <span style="color:#64748b">Tipe Iklim</span>
-                <strong style="color:#334155">Tipe ${estate.climateType} (· ${estate.climateLabel})</strong>
-              </div>
-              <div style="margin-top:8px;padding:7px 9px;border-radius:9px;background:#f0f9ff;border:1px solid #bae6fd;font-size:11px;line-height:1.45;color:#0c4a6e">
-                ${insight}
-              </div>
-            </div>
-          `
-        }
-
-        if (sortMode.value === 'driest') {
-          const isPartial = estate.reportingStatus === 'partial'
-          const badgeBg = isPartial ? '#fef3c7' : '#ffedd5'
-          const badgeBorder = isPartial ? '#fcd34d' : '#fdba74'
-          const badgeColor = isPartial ? '#92400e' : '#c2410c'
-          const statusTitle = isPartial
-            ? `Laporan Parsial (${estate.monthsReported}/12 bln)`
-            : 'Indikasi Relatif Kering'
-          const insight = isPartial
-            ? `Total terlihat rendah sebagian karena baru tercatat ${estate.monthsReported} dari 12 bulan. Lengkapi pelaporan bulan kosong sebelum menyimpulkan defisit tahunan.`
-            : `Curah hujan ${Math.abs(Math.round(diffAvgPct))}% di bawah rata-rata kebun aktif (${formatRainfallInt(avgTotalRain)} mm) dengan ${estate.bulanKering} bulan kering. Pantau kelembapan tanah dan konservasi air.`
-
-          return `
-            <div style="min-width:255px">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px;padding-bottom:6px;border-bottom:1px solid #f1f5f9">
-                <div>
-                  <div style="font-size:13.5px;font-weight:800;color:#0f172a">#${rankNo} ${estate.estateName} <span style="font-weight:600;color:#64748b">(${estate.year})</span></div>
-                  <div style="margin-top:3px"><span style="display:inline-block;font-size:10.5px;font-weight:700;color:${badgeColor};background:${badgeBg};border:1px solid ${badgeBorder};border-radius:999px;padding:1px 8px">${statusTitle}</span></div>
-                </div>
-                <span style="font-size:10.5px;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:2px 6px">${estate.estateCode}</span>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:12px;line-height:1.45">
-                <span style="color:#64748b">Total Curah Hujan</span>
-                <strong style="color:#d97706;font-variant-numeric:tabular-nums">${formatRainfallInt(estate.totalRainfallMm)} mm</strong>
-                <span style="color:#64748b">Sebaran Bulan</span>
-                <strong style="color:#0f172a;font-variant-numeric:tabular-nums">${estate.bulanKering} bln kering · ${estate.bulanBasah} bln basah</strong>
-                <span style="color:#64748b">Status Pelaporan</span>
-                <strong style="color:#334155">${reportingLabel(estate.reportingStatus)} (${estate.monthsReported}/12 bln)</strong>
-              </div>
-              <div style="margin-top:8px;padding:7px 9px;border-radius:9px;background:#fffbeb;border:1px solid #fde68a;font-size:11px;line-height:1.45;color:#78350f">
-                ${insight}
-              </div>
-            </div>
-          `
-        }
-
-        // Mode: extreme (Puncak Ekstrem)
-        const isExtremeDay = estate.maxDailyMm > 150
-        const isVeryHeavyDay = estate.maxDailyMm > 100
-        const badgeBg = isExtremeDay ? '#ffe4e6' : isVeryHeavyDay ? '#e0e7ff' : '#fef3c7'
-        const badgeBorder = isExtremeDay ? '#fda4af' : isVeryHeavyDay ? '#a5b4fc' : '#fcd34d'
-        const badgeColor = isExtremeDay ? '#be123c' : isVeryHeavyDay ? '#4338ca' : '#b45309'
-        const bmkgLabel = bmkgMeta ? bmkgMeta.shortLabel : 'Hujan'
-        const sharePct = estate.totalRainfallMm > 0 ? (estate.maxDailyMm / estate.totalRainfallMm) * 100 : 0
-        const insight = isExtremeDay
-          ? `Melampaui ambang BMKG Ekstrem (&gt;150 mm/hari) dan jauh di atas rata-rata puncak regional (${formatRainfallNumber(avgMaxDaily, 1)} mm). Berisiko tinggi memicu genangan mendadak atau banjir kilat.`
-          : isVeryHeavyDay
-            ? `Masuk kategori Sangat Lebat (100–150 mm/hari). Satu hari puncak menyumbang ${formatRainfallNumber(sharePct, 1)}% dari total hujan periode ini; siagakan saluran pembuangan.`
-            : `Puncak harian masih di bawah ambang Sangat Lebat (rata-rata puncak kebun aktif ${formatRainfallNumber(avgMaxDaily, 1)} mm/hari), risiko limpasan mendadak relatif terkendali.`
-
-        return `
-          <div style="min-width:255px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px;padding-bottom:6px;border-bottom:1px solid #f1f5f9">
-              <div>
-                <div style="font-size:13.5px;font-weight:800;color:#0f172a">#${rankNo} ${estate.estateName} <span style="font-weight:600;color:#64748b">(${estate.year})</span></div>
-                <div style="margin-top:3px"><span style="display:inline-block;font-size:10.5px;font-weight:700;color:${badgeColor};background:${badgeBg};border:1px solid ${badgeBorder};border-radius:999px;padding:1px 8px">BMKG: ${bmkgLabel}</span></div>
-              </div>
-              <span style="font-size:10.5px;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:2px 6px">${estate.estateCode}</span>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:12px;line-height:1.45">
-              <span style="color:#64748b">Rekor Puncak Harian</span>
-              <strong style="color:#e11d48;font-variant-numeric:tabular-nums">${formatRainfallNumber(estate.maxDailyMm, 1)} mm/hari</strong>
-              <span style="color:#64748b">Tanggal Kejadian</span>
-              <strong style="color:#0f172a">${peakDate}</strong>
-              <span style="color:#64748b">Total Periode</span>
-              <strong style="color:#334155;font-variant-numeric:tabular-nums">${formatRainfallInt(estate.totalRainfallMm)} mm (${estate.totalRainyDays} HH)</strong>
-            </div>
-            <div style="margin-top:8px;padding:7px 9px;border-radius:9px;background:#fff1f2;border:1px solid #fecdd3;font-size:11px;line-height:1.45;color:#881337">
-              ${insight}
-            </div>
-          </div>
-        `
+        const rank = (item?.dataIndex ?? 0) + 1
+        const metric = isExtreme
+          ? `${formatRainfallNumber(estate.maxDailyMm, 1)} mm/hari (puncak)`
+          : `${formatRainfallNumber(estate.totalRainfallMm, 1)} mm/tahun (rata-rata)`
+        const rows = estate.history.map((year) => {
+          if (!year.monthsReported) return `<div style="color:#94a3b8">${year.year}: tanpa observasi bulanan</div>`
+          const intensity = year.totalRainyDays > 0
+            ? `${formatRainfallNumber(year.totalRainfallMm / year.totalRainyDays, 1)} mm/HH`
+            : '-'
+          return `<div style="display:flex;justify-content:space-between;gap:12px"><span>${year.year} (${year.monthsReported} bln)</span><strong>${formatRainfallInt(year.totalRainfallMm)} mm / ${formatRainfallNumber(year.totalRainyDays, 1)} HH / ${intensity}</strong></div>`
+        }).join('')
+        const peakCategory = getBmkgVisualMeta(estate.maxDailyBmkg)?.shortLabel
+        const peak = estate.hasDailyPeak
+          ? `<div style="margin-top:5px;color:#475569">Puncak harian: ${formatRainfallNumber(estate.maxDailyMm, 1)} mm pada ${formatDateIndoShort(estate.maxDailyDateIso)}${isExtreme && peakCategory ? ` · BMKG: ${peakCategory}` : ''}</div>`
+          : ''
+        return `<div style="min-width:265px;max-width:420px"><div style="font-weight:800;color:#0f172a">#${rank} ${estate.estateName} <span style="color:#64748b;font-weight:600">${estate.estateCode}</span></div><div style="margin:5px 0;color:#0369a1;font-weight:800">${metric}</div><div style="font-size:11px;color:#475569">${estate.observedYears} tahun teramati; intensitas gabungan ${estate.intensityMmPerDay === null ? '-' : `${formatRainfallNumber(estate.intensityMmPerDay, 1)} mm/HH`}</div><div style="margin-top:7px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:10.5px;line-height:1.65;color:#334155">${rows}</div>${peak}</div>`
       },
     },
     xAxis: {
@@ -449,10 +339,10 @@ const chartOption = computed(() => {
           fontSize: 11,
           fontWeight: 700,
           formatter: (params: any) => {
-            const estate: RainfallEstateSummary | undefined = params?.data?.estate
+            const estate: RainfallEstateOverview | undefined = params?.data?.estate
             if (!estate) return ''
             if (isExtreme) {
-              return `${formatRainfallNumber(estate.maxDailyMm, 1)} mm/hr`
+              return `${formatRainfallNumber(estate.maxDailyMm, 1)} mm/hari`
             }
             return `${formatRainfallInt(estate.totalRainfallMm)} mm · ${estate.totalRainyDays} HH`
           },
@@ -472,8 +362,8 @@ const chartOption = computed(() => {
     :icon-size="30"
     header-variant="prominent"
     :state="rankedEstates.length ? 'populated' : 'empty'"
-    empty-title="Belum ada kebun aktif untuk diperingkatkan"
-    empty-description="Tidak ditemukan kebun yang melaporkan curah hujan aktif pada filter ini."
+    :empty-title="sortMode === 'extreme' ? 'Belum ada puncak harian teramati' : 'Belum ada kebun aktif untuk diperingkatkan'"
+    :empty-description="sortMode === 'extreme' ? 'Mode ini membutuhkan data harian; data historis bulanan tetap tersedia pada mode Terbasah dan Terkering.' : 'Tidak ditemukan kebun yang melaporkan curah hujan aktif pada filter ini.'"
     :footer="footerText"
   >
     <template #actions>

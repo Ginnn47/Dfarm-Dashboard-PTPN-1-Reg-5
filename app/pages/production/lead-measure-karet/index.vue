@@ -86,7 +86,9 @@ async function refreshLeadMeasureSource() {
   }
 }
 
+const awaitingMount = ref(true)
 onMounted(() => {
+  awaitingMount.value = false
   void refreshLeadMeasureSource()
 })
 
@@ -197,7 +199,7 @@ useDashboardEntranceAnimation(pageContainer, {
 
     <!-- Remote Source Loading State -->
     <DataLoadingState
-      v-if="isLoading"
+      v-if="awaitingMount || isLoading"
       status="loading"
       title="Memuat Data Lead Measure Karet"
       description="Dashboard sedang mengambil data tervalidasi dari Google Sheets melalui backend Nitro."
@@ -216,14 +218,7 @@ useDashboardEntranceAnimation(pageContainer, {
       @retry="refreshLeadMeasureSource"
     >
       <template #actions>
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-xl bg-[#00875a] hover:bg-[#00704a] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
-          @click="setActiveSource('development')"
-        >
-          <HugeiconsIcon :icon="ArrowLeft01Icon" :size="16" />
-          <span>Kembali ke Development Data</span>
-        </button>
+
         <NuxtLink
           to="/data-source?tab=lead-measure"
           class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"

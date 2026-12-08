@@ -1,3 +1,4 @@
+import { createAppScopedStore } from '../../utils/appScopedStore.ts'
 /**
  * DFARM Lead Measure Karet — Store & State Management
  * Singleton reactive state with compact persistence in localStorage (dfarm_leadmeasure_custom_v1)
@@ -148,16 +149,16 @@ function readSourceErrorMessage(err: unknown): string {
   return 'Google Sheets Lead Measure Karet tidak dapat diakses saat ini.'
 }
 
-const dataset = ref<LeadMeasureDataset | null>(null)
-const isLoaded = ref<boolean>(false)
-const isCustomDataActive = ref<boolean>(false)
-const isHydrated = ref<boolean>(false)
-const isLoading = ref<boolean>(false)
-const isError = ref<boolean>(false)
-const sourceError = ref<string | null>(null)
-let activeRemoteRequest: Promise<LeadMeasureDataset> | null = null
+function createLeadMeasureStore() {
+  const dataset = ref<LeadMeasureDataset | null>(null)
+  const isLoaded = ref<boolean>(false)
+  const isCustomDataActive = ref<boolean>(false)
+  const isHydrated = ref<boolean>(false)
+  const isLoading = ref<boolean>(false)
+  const isError = ref<boolean>(false)
+  const sourceError = ref<string | null>(null)
+  let activeRemoteRequest: Promise<LeadMeasureDataset> | null = null
 
-export function useLeadMeasureStore() {
   const activeDataset = computed(() => {
     if (!dataset.value && !isLoading.value && !isError.value) {
       dataset.value = createMockLeadMeasureDataset()
@@ -326,6 +327,8 @@ export function useLeadMeasureStore() {
     resetLeadMeasureData,
   }
 }
+
+export const useLeadMeasureStore = createAppScopedStore(createLeadMeasureStore)
 
 export function initLeadMeasureStore(force = false): boolean {
   return useLeadMeasureStore().initLeadMeasureStore(force)

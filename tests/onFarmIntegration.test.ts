@@ -18,6 +18,8 @@ test('On-Farm auto cutoff fallback follows the current calendar month', () => {
   assert.equal(getCurrentCalendarMonth(new Date(2026, 0, 15)), 1)
   assert.equal(getCurrentCalendarMonth(new Date(2026, 10, 2)), 11)
   assert.equal(getCurrentCalendarMonth(new Date(2026, 11, 31)), 12)
+  assert.equal(getCurrentCalendarMonth(new Date('2026-01-31T16:59:59Z')), 1)
+  assert.equal(getCurrentCalendarMonth(new Date('2026-01-31T17:00:00Z')), 2)
 })
 
 function createMockStorage(initialData: Record<string, string> = {}): Storage {
@@ -504,4 +506,20 @@ test('On-Farm Integration 11: Master afdeling reference enrichment eliminates ra
   // 6. Switching estate resets afdeling if not in new estate
   selectedEstate.value = 'KEBUN PASEWARAN'
   assert.equal(selectedAfdeling.value, 'ALL', 'Afdeling must reset to ALL if not available in new estate')
+})
+
+
+test('On-Farm offsetting activity costs do not produce inflated shares', () => {
+  const { store, kpiSummary, activityBreakdown } = useOnFarmData()
+  const previous = store.transactions.value
+  try {
+    store.transactions.value = [
+      { period: 1, activityCode: 'A', actualCost: 1_000_000 },
+      { period: 1, activityCode: 'B', actualCost: -1_000_000 },
+    ] as typeof previous
+    assert.equal(kpiSummary.value.actualYtd, 0)
+    assert.deepEqual(activityBreakdown.value.map(({ sharePercent }) => sharePercent), [0, 0])
+  } finally {
+    store.transactions.value = previous
+  }
 })

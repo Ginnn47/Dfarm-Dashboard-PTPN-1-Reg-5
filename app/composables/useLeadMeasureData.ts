@@ -38,14 +38,24 @@ export interface LeadMeasureEstateTableRow {
   isSelected: boolean
 }
 
+function getLatestDailyMonth(
+  months: ReadonlyArray<{ monthIndex: number; hasDailyObservations?: boolean; dailyCount?: number }>,
+): number | null {
+  const dailyMonths = months.filter((m) => m.hasDailyObservations && (m.dailyCount ?? 0) > 0)
+  if (dailyMonths.length > 0) {
+    return dailyMonths[dailyMonths.length - 1]!.monthIndex
+  }
+  return months.length > 0 ? months[months.length - 1]!.monthIndex : null
+}
+
 export function useLeadMeasureData() {
   const store = useLeadMeasureStore()
 
   // Reactive Filters
   const selectedEstate = ref<string>('ALL')
   const selectedYear = ref<number>(2026)
-  const viewMode = ref<LeadMeasurePeriodType>('monthly')
-  const selectedMonth = ref<number>(9) // Defaults to latest full month (September)
+  const viewMode = ref<LeadMeasurePeriodType>('daily')
+  const selectedMonth = ref<number>(getLatestDailyMonth(store.availableMonths.value) ?? 12)
   const selectedDay = ref<number | null>(null)
   const selectedMetric = ref<LeadMeasureMetricCode>('production_achievement_pct')
   const highlightedEstateId = ref<string | null>(null)
@@ -1077,15 +1087,12 @@ export function useLeadMeasureData() {
     }
   })
 
-  // Auto-align when availableMonths updates from remote dataset
+  // Auto-align to latest daily month whenever dataset months update (e.g. after remote load)
   watch(availableMonths, (months) => {
     if (viewMode.value === 'daily') {
-      const curMonthInfo = months.find((m) => m.monthIndex === selectedMonth.value)
-      if (!curMonthInfo || !curMonthInfo.hasDailyObservations || curMonthInfo.dailyCount === 0) {
-        const dailyMonths = months.filter((m) => m.hasDailyObservations && m.dailyCount > 0)
-        if (dailyMonths.length > 0) {
-          selectedMonth.value = dailyMonths[dailyMonths.length - 1]!.monthIndex
-        }
+      const latestMonth = getLatestDailyMonth(months)
+      if (latestMonth != null) {
+        selectedMonth.value = latestMonth
       }
     }
   })

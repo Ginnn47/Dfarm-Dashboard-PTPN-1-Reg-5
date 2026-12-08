@@ -43,8 +43,9 @@ function isValidSheetName(value: string): boolean {
 }
 
 function isValidA1Range(value: string): boolean {
-  const cell = '[A-Za-z]{1,3}[1-9][0-9]*'
-  return new RegExp(`^${cell}(?::${cell})?$`).test(value)
+  const startCell = '[A-Za-z]{1,3}[1-9][0-9]*'
+  const endRef = '[A-Za-z]{1,3}(?:[1-9][0-9]*)?'
+  return new RegExp(`^${startCell}(?::${endRef})?$`).test(value)
 }
 
 function isProductionTableRange(value: string): boolean {

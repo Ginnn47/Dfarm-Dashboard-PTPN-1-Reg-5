@@ -457,7 +457,7 @@ test('Finance Summary PBT KPI uses complete EVA RKAP scope and preserves losses 
 
 test('Finance API 1: parseFinanceQuery accepts valid queries and applies sensible defaults', () => {
   const defaults = parseFinanceQuery({})
-  assert.strictEqual(defaults.period, 10)
+  assert.strictEqual(defaults.period, 11)
   assert.strictEqual(defaults.commodity, 'all')
   assert.strictEqual(defaults.basis, 'cumulative')
   assert.strictEqual(defaults.comparison, 'rkap')
@@ -475,6 +475,14 @@ test('Finance API 1: parseFinanceQuery accepts valid queries and applies sensibl
   assert.strictEqual(custom.basis, 'monthly')
   assert.strictEqual(custom.comparison, 'none')
   assert.strictEqual(custom.estate, '7K01')
+})
+
+test('Finance dashboard accepts November and rejects December as cutoff or range', () => {
+  assert.equal(parseFinanceQuery({ period: '11', rangeEnd: '11' }).rangeEnd, 11)
+  for (const query of [{ period: '12' }, { rangeEnd: '12' }, { rangeStart: '12' }]) {
+    assert.throws(() => parseFinanceQuery(query), (error: unknown) =>
+      error instanceof ProductionApiError && error.code === 'INVALID_QUERY' && error.statusCode === 400)
+  }
 })
 
 test('Finance API 2: parseFinanceQuery rejects invalid period, commodity, and basis with INVALID_QUERY 400', () => {
@@ -1041,6 +1049,12 @@ test('Finance range cash cost uses native monthly flows and keeps a missing mont
 test('Finance API 5: getFinanceCashCostDashboard returns hierarchical breakdown, estate breakdown, and isolates Regional 5', async () => {
   clearFinanceCache()
   const grids = createSyntheticFinanceGrids()
+  // Add Regional 5 RKAP with a deliberately different production volume.
+  const septemberRow = (9 - 1) * 40 + 3
+  for (const [offset, value] of [[2, 240_000], [12, 650_000], [21, 420_000], [24, 100_000], [25, 1_170_000]]) {
+    grids.lm13Grid[septemberRow + offset]![14] = value
+  }
+
 
   const mockReader: FinanceMockReader = {
     readSheetValues: async (_spreadsheetId, range) => {
@@ -1114,6 +1128,12 @@ test('Finance API 5: getFinanceCashCostDashboard returns hierarchical breakdown,
   assert.ok(payload.regionalConsolidation)
   assert.strictEqual(payload.regionalConsolidation.estateCode, 'REG5')
   assert.strictEqual(payload.regionalConsolidation.isRegionalConsolidated, true)
+  for (const row of [payload.estates[0], payload.regionalConsolidation]) {
+    assert.notEqual(row.dryProductionKg.real, row.dryProductionKg.rkap, 'regression fixture must use different volumes')
+    assert.equal(row.cashCostPerKg.rkap, Number((row.cashCostTotal.rkap / row.dryProductionKg.rkap).toFixed(1)))
+    assert.equal(row.hppPerKg.rkap, Number((row.hppTotal.rkap / row.dryProductionKg.rkap).toFixed(1)))
+  }
+
 
   // 12-month monthly series
   assert.strictEqual(payload.monthlySeries.length, 12)

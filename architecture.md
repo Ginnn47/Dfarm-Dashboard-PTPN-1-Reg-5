@@ -1205,7 +1205,8 @@ DFARM accommodates multiple independent business domains, each with dedicated sp
 Core Architecture Rules:
 1. **Isolated Domain Spreadsheets**: Production, Finance, On-Farm Investment, and Off-Farm Investment must never be combined into a single mega-sheet. Each domain maintains its own workbook ID, sheet name, cell range, and header row.
 2. **Domain-Specific Active Source**: Each domain independently toggles between development (simulation fixture) and google-sheets (remote cloud spreadsheet) without affecting other domains.
-3. **Canonical Field Requirements**: Each domain defines explicit semantic entity requirements (e.g. eportingYear, ctualRevenue, 	argetHectares, ssetCode).
+3. **Canonical Field Requirements**: Each domain defines explicit semantic entity requirements (e.g. 
+eportingYear, ctualRevenue, 	argetHectares, ssetCode).
 4. **Concentrated Configuration Hub**: All domain-specific settings, connection tests, and sync frequencies are managed directly in /data-source with reactive isolation.
 ---
 
@@ -1400,3 +1401,8 @@ When extending Google Sheets integration to subsequent dashboards (Finance, Inve
 3. **Direct Reuse of Shared Modules**: Directly import `createGoogleSheetsAccessTokenProvider` and `readGoogleSheetsValues` into the new domain's server service.
 4. **Build Domain-Specific Components**: Author a dedicated domain source config, mapper, canonical contract, Nitro endpoint (`/api/v1/dashboard/[domain].get.ts`), client adapter, and test suite.
 5. **Justified Generalization Only**: Evaluate consolidating configurations into a generalized registry or dynamic endpoint only after two or more domains are fully operational and have proven identical structural patterns. Avoid speculative abstractions.
+
+
+## Google Sheets-only dashboard policy (2026-12-07)
+
+This policy supersedes earlier Development source selection and startup hydration guidance. Operational dashboards use the read-only Google Sheets API through Nitro. Retired Development selections in cookies or localStorage are ignored; only Google Sheets is selectable. No local fixture is a fallback on upstream failure. Development upload panels and source switching controls are retired. Existing local snapshots are not deleted. Test fixtures may remain for offline regression tests. Other settings and server credential configuration remain unchanged.

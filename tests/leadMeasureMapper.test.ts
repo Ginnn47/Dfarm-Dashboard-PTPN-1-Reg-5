@@ -19,17 +19,21 @@ test('Lead Measure Source Config: validates valid configuration and defaults', (
   })
 
   assert.equal(config.accessToken, 'test-token')
-  assert.equal(config.sources.length, 23)
+  assert.equal(config.sources.length, 25)
   assert.equal(config.sources[0]?.sheetName, 'Sheet6')
   assert.equal(config.sources[0]?.range, "'Sheet6'!A1:AL19")
   assert.equal(config.sources[1]?.sheetName, 'EvaProKebun Jan26')
   assert.equal(config.sources[1]?.range, "'EvaProKebun Jan26'!A1:BI559")
   assert.equal(config.sources[11]?.sheetName, 'EvaProKebun Nov26  ')
   assert.equal(config.sources[11]?.range, "'EvaProKebun Nov26  '!A1:BR562")
-  assert.equal(config.sources[12]?.sheetName, 'Master Prod Jan26')
-  assert.equal(config.sources[12]?.range, "'Master Prod Jan26'!A1:AP232")
-  assert.equal(config.sources[22]?.sheetName, 'Master Prod Nov26 ')
-  assert.equal(config.sources[22]?.range, "'Master Prod Nov26 '!A1:AY232")
+  assert.equal(config.sources[12]?.sheetName, 'EvaProKebun Des26  ')
+  assert.equal(config.sources[12]?.range, "'EvaProKebun Des26  '!A1:BS562")
+  assert.equal(config.sources[13]?.sheetName, 'Master Prod Jan26')
+  assert.equal(config.sources[13]?.range, "'Master Prod Jan26'!A1:AP232")
+  assert.equal(config.sources[23]?.sheetName, 'Master Prod Nov26 ')
+  assert.equal(config.sources[23]?.range, "'Master Prod Nov26 '!A1:AY232")
+  assert.equal(config.sources[24]?.sheetName, 'Master Prod Des26 ')
+  assert.equal(config.sources[24]?.range, "'Master Prod Des26 '!A1:AY232")
 })
 
 test('Lead Measure Source Config: parses custom sheets JSON with qualified range', () => {
@@ -532,4 +536,70 @@ test('Lead Measure Mapper: distinguishes valid numeric zero from null, blank, an
 
   const day4 = kalikempitDaily.find((o) => o.periodIndex === 4)
   assert.equal(day4, undefined, 'Day 4 with empty string must be skipped')
+})
+
+test('Lead Measure Mapper: maps EvaProKebun Des26 and Master Prod Des26 into December observations', () => {
+  const inputs: LeadMeasureSheetInput[] = [
+    { sheetName: 'Sheet6', values: createSyntheticSheet6() },
+    { sheetName: 'EvaProKebun Des26  ', values: createSyntheticEvaProKebun() },
+    { sheetName: 'Master Prod Des26 ', values: createSyntheticMasterProd(6) },
+  ]
+
+  const dataset = mapLeadMeasureSheets(inputs, 2026)
+  const dailyObs = dataset.observations.filter((o) => o.periodType === 'daily')
+  assert.ok(dailyObs.length > 0, 'Must have December daily observations')
+  for (const obs of dailyObs) {
+    assert.ok(obs.periodKey.startsWith('2026-12-'), 'periodKey must be 2026-12-XX')
+    assert.ok(obs.periodLabel.endsWith('Des'), 'periodLabel must end with Des')
+  }
+
+  const decInfo = dataset.availableMonths.find((m) => m.monthIndex === 12)
+  assert.ok(decInfo, 'December must be present in availableMonths')
+  assert.equal(decInfo?.hasDailyObservations, true)
+  assert.equal(decInfo?.dailyCount, 6)
+
+  const decMonthlyProdAll = dataset.observations.find(
+    (o) => o.periodType === 'monthly' && o.periodKey === '2026-12' && o.estateId === 'ALL' && o.metricCode === 'production_achievement_pct',
+  )
+  assert.ok(decMonthlyProdAll, 'December monthly observation must be derived from daily observations when Rata" DES is absent')
+  assert.equal(decMonthlyProdAll?.value, 93.5)
+})
+
+test('Lead Measure Mapper: ignores Per Tapper target column header in PRODUKSI and HKO Sadap sections without leaking across section boundaries', () => {
+  const masterRows: LeadMeasureSheetCell[][] = [
+    ['NO', 'KEBUN', 'Target Bi', 'Harian Sadap (kg)', 'Hanca Wajib (ohk)', 'Per Tapper', 'Nov', '', 'PRODUKSI'],
+    ['', 'Tanggal', '', '', '', '', '', '', 1, 2, 3],
+    ['PTPN I Reg 5', '', 1199060, 38679, 3102, 12.47, 23457, 23223, 25000, 26000, 27000],
+    ['NO', 'KEBUN', 'Target Bi', 'Harian Sadap (kg)', 'Hanca Wajib (ohk)', 'Per Tapper', 'Nov', '', '% PRODUKSI'],
+    ['', 'Tanggal', '', '', '', '', '', '', 1, 2, 3],
+    ['PTPN I Reg 5', '', 1199060, 38679, 3102, 12.47, 60.1, 59.5, 65.0, 68.0, 70.0],
+    ['NO', 'KEBUN', 'Target Bi', 'Harian Sadap (kg)', 'Hanca Wajib (ohk)', 'Per Tapper', 'Nov', '', 'HKO Sadap'],
+    ['', 'Tanggal', '', '', '', '', '', '', 1, 2, 3],
+    ['PTPN I Reg 5', '', 1199060, 38679, 3102, 12.47, 3046, 3048, 3200, 3291, 3300],
+    ['NO', 'KEBUN', 'Target Bi', 'Harian Sadap (kg)', 'Hanca Wajib (ohk)', 'Per Tapper', 'Nov', '', 'Per Tapper (kg/ohk)'],
+    ['', 'Tanggal', '', '', '', '', '', '', 1, 2, 3],
+    ['PTPN I Reg 5', '', 1199060, 38679, 3102, 12.47, 7.7, 7.6, 8.0, 8.2, 8.4],
+  ]
+
+  const dataset = mapLeadMeasureSheets([
+    { sheetName: 'Sheet6', values: createSyntheticSheet6() },
+    { sheetName: 'EvaProKebun Des26  ', values: createSyntheticEvaProKebun() },
+    { sheetName: 'Master Prod Des26 ', values: masterRows },
+  ], 2026)
+
+  const decDailyProd = dataset.observations.filter(
+    (o) => o.periodType === 'daily' && o.periodKey.startsWith('2026-12-') && o.estateId === 'ALL' && o.metricCode === 'production_achievement_pct',
+  )
+  assert.deepEqual(decDailyProd.map((o) => o.value), [65.0, 68.0, 70.0])
+
+  const decDailyTapper = dataset.observations.filter(
+    (o) => o.periodType === 'daily' && o.periodKey.startsWith('2026-12-') && o.estateId === 'ALL' && o.metricCode === 'productivity_per_tapper',
+  )
+  assert.equal(decDailyTapper.length, 3)
+  assert.deepEqual(decDailyTapper.map((o) => o.value), [8.0, 8.2, 8.4])
+
+  const decMonthlyTapper = dataset.observations.find(
+    (o) => o.periodType === 'monthly' && o.periodKey === '2026-12' && o.estateId === 'ALL' && o.metricCode === 'productivity_per_tapper',
+  )
+  assert.equal(decMonthlyTapper?.value, 8.2)
 })

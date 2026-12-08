@@ -1,15 +1,16 @@
+import { createAppScopedStore } from '../../utils/appScopedStore.ts'
 import { computed, ref } from 'vue'
 import { classifyDailyBmkg } from '../../../shared/rainfall/mapper.ts'
 import type {
   RainfallDailyObservation,
   RainfallDashboardQuery,
-  RainfallDashboardSuccess,
   RainfallImportMode,
   RainfallLocalDataset,
   RainfallQualityDiagnostics,
   RainfallRawCellStatus,
   RainfallWorkbookParseResult,
 } from './types.ts'
+import type { RainfallDashboardV2Success } from '../../../shared/api/rainfallV2.ts'
 import { createMockRainfallDataset } from './mockRainfallData.ts'
 
 export const RAINFALL_STORAGE_KEY = 'dfarm_rainfall_custom_v1'
@@ -168,23 +169,23 @@ function buildRemoteQueryParams(query: RainfallDashboardQuery): Record<string, s
   return params
 }
 
-const localDataset = ref<RainfallLocalDataset | null>(null)
-const isCustomDataActive = ref(false)
-const isHydrated = ref(false)
+function createRainfallStore() {
+  const localDataset = ref<RainfallLocalDataset | null>(null)
+  const isCustomDataActive = ref(false)
+  const isHydrated = ref(false)
 
-const isLoading = ref(false)
-const isError = ref(false)
-const sourceError = ref<string | null>(null)
-const remoteResponse = ref<RainfallDashboardSuccess | null>(null)
-const lastCheckedAt = ref<string | null>(null)
+  const isLoading = ref(false)
+  const isError = ref(false)
+  const sourceError = ref<string | null>(null)
+  const remoteResponse = ref<RainfallDashboardV2Success | null>(null)
+  const lastCheckedAt = ref<string | null>(null)
 
-const isVerifyingConnection = ref(false)
-const connectionVerified = ref(false)
-const connectionError = ref<string | null>(null)
+  const isVerifyingConnection = ref(false)
+  const connectionVerified = ref(false)
+  const connectionError = ref<string | null>(null)
 
-const inFlightRequests = new Map<string, Promise<RainfallDashboardSuccess>>()
+  const inFlightV2Requests = new Map<string, Promise<RainfallDashboardV2Success>>()
 
-export function useRainfallStore() {
   const activeLocalDataset = computed<RainfallLocalDataset>(() => {
     if (!localDataset.value) {
       localDataset.value = createMockRainfallDataset()
@@ -359,27 +360,21 @@ export function useRainfallStore() {
 
   async function loadRemoteRainfallDashboard(
     query: RainfallDashboardQuery = {},
-  ): Promise<RainfallDashboardSuccess> {
+    refreshSource = false,
+  ): Promise<RainfallDashboardV2Success> {
     const queryParams = buildRemoteQueryParams(query)
+    if (refreshSource) queryParams.refresh = '1'
     const dedupeKey = JSON.stringify(queryParams)
-
-    const existing = inFlightRequests.get(dedupeKey)
+    const existing = inFlightV2Requests.get(dedupeKey)
     if (existing) return existing
 
     isLoading.value = true
     isError.value = false
     sourceError.value = null
-
-    const fetcher =
-      typeof (globalThis as any).$fetch === 'function'
-        ? (globalThis as any).$fetch
-        : async () => {
-            throw new Error('Endpoint fetcher tidak tersedia di lingkungan saat ini.')
-          }
-
-    const promise = (fetcher('/api/v1/dashboard/rainfall', {
-      query: queryParams,
-    }) as Promise<RainfallDashboardSuccess>)
+    const fetcher = typeof (globalThis as any).$fetch === 'function'
+      ? (globalThis as any).$fetch
+      : async () => { throw new Error('Endpoint fetcher tidak tersedia di lingkungan saat ini.') }
+    const promise = (fetcher('/api/v2/dashboard/rainfall', { query: queryParams }) as Promise<RainfallDashboardV2Success>)
       .then((response) => {
         remoteResponse.value = response
         isError.value = false
@@ -392,21 +387,18 @@ export function useRainfallStore() {
       .catch((error: unknown) => {
         remoteResponse.value = null
         isError.value = true
-        const msg = readSourceErrorMessage(error)
-        sourceError.value = msg
+        const message = readSourceErrorMessage(error)
+        sourceError.value = message
         connectionVerified.value = false
-        connectionError.value = msg
+        connectionError.value = message
         lastCheckedAt.value = new Date().toISOString()
         throw error
       })
       .finally(() => {
-        inFlightRequests.delete(dedupeKey)
-        if (inFlightRequests.size === 0) {
-          isLoading.value = false
-        }
+        inFlightV2Requests.delete(dedupeKey)
+        if (inFlightV2Requests.size === 0) isLoading.value = false
       })
-
-    inFlightRequests.set(dedupeKey, promise)
+    inFlightV2Requests.set(dedupeKey, promise)
     return promise
   }
 
@@ -419,8 +411,8 @@ export function useRainfallStore() {
     connectionError.value = null
 
     try {
-      const response = await loadRemoteRainfallDashboard({})
-      const years = response.data.source.yearsLoaded || []
+      const response = await loadRemoteRainfallDashboard({}, true)
+      const years = response.meta.availableYears || []
       return {
         ok: true,
         message: `Terhubung ke Google Sheets Curah Hujan (tahun termuat: ${years.join(', ') || '-'}).`,
@@ -463,6 +455,8 @@ export function useRainfallStore() {
     verifyRemoteConnection,
   }
 }
+
+export const useRainfallStore = createAppScopedStore(createRainfallStore)
 
 export function initRainfallStore(force = false): boolean {
   return useRainfallStore().initRainfallStore(force)

@@ -27,6 +27,7 @@ import {
   type RainfallMatrixStatusFilter,
 } from '~/utils/rainfallPresentation'
 import RainfallInlineDailyDrawer from './RainfallInlineDailyDrawer.vue'
+import RainfallClimateTypeTooltip from './RainfallClimateTypeTooltip.vue'
 
 const props = defineProps<{
   estateSummaries: RainfallEstateSummary[]
@@ -34,6 +35,9 @@ const props = defineProps<{
   selectedYear: 'ALL' | number
   bulanAwal: number
   bulanAkhir: number
+  dailyAvailable: boolean
+  dailyAvailableYears: number[]
+  historicalYears: number[]
 }>()
 
 const searchQuery = ref('')
@@ -45,11 +49,15 @@ const openDrawerKey = ref<string | null>(null)
 const drawerMonth = ref<number>(1)
 const drawerYear = ref<number>(2025)
 
+const drawerHasDailyData = computed(() =>
+  props.dailyAvailable && props.dailyAvailableYears.includes(drawerYear.value),
+)
+
 const statusPills: Array<{ key: RainfallMatrixStatusFilter; label: string }> = [
   { key: 'ALL', label: 'Semua' },
   { key: 'FULL', label: 'Lapor Penuh' },
   { key: 'PARTIAL', label: 'Parsial' },
-  { key: 'EXTREME', label: 'Ekstrem' },
+  { key: 'EXTREME', label: 'Puncak Harian >150' },
   { key: 'UNREPORTED', label: 'Belum Lapor' },
 ]
 
@@ -112,10 +120,18 @@ function resolveActiveDrawerSummary(row: RainfallMatrixEstateRow): RainfallEstat
   return row.yearSummaries[drawerYear.value] ?? row.primarySummary
 }
 
+function resolveDrawerYear(row: RainfallMatrixEstateRow, month: number): number {
+  const dailyYear = row.trackedYears.find((year) =>
+    props.dailyAvailableYears.includes(year)
+    && (props.dailyBuckets[`${row.estateCode}|${year}|${month}`]?.validDaysCount ?? 0) > 0,
+  )
+  return dailyYear ?? pickDefaultDrawerYearForMonth(row, month)
+}
+
 function openCellMonth(row: RainfallMatrixEstateRow, month: number) {
   openDrawerKey.value = row.key
   drawerMonth.value = month
-  drawerYear.value = pickDefaultDrawerYearForMonth(row, month)
+  drawerYear.value = resolveDrawerYear(row, month)
 }
 
 function toggleRowDrawer(row: RainfallMatrixEstateRow) {
@@ -127,7 +143,7 @@ function toggleRowDrawer(row: RainfallMatrixEstateRow) {
   const defaultMonth = pickDefaultDrawerMonth(row, props.bulanAwal, props.bulanAkhir)
   openDrawerKey.value = row.key
   drawerMonth.value = defaultMonth
-  drawerYear.value = pickDefaultDrawerYearForMonth(row, defaultMonth)
+  drawerYear.value = resolveDrawerYear(row, defaultMonth)
 }
 
 function closeDrawer() {
@@ -136,15 +152,6 @@ function closeDrawer() {
 
 function handleDrawerMonthSwitch(month: number) {
   drawerMonth.value = Math.max(1, Math.min(12, month))
-}
-
-function handleDrawerYearSwitch(row: RainfallMatrixEstateRow, year: number) {
-  const target = row.yearSummaries[year]
-  if (!target) return
-  drawerYear.value = year
-  if (target.monthlyTotals[drawerMonth.value - 1] === null) {
-    drawerMonth.value = pickDefaultDrawerMonth(target, props.bulanAwal, props.bulanAkhir)
-  }
 }
 
 watch([searchQuery, statusFilter, pageSize], () => {
@@ -163,7 +170,7 @@ watch(consolidatedRows, (list) => {
     return
   }
   if (!matched.yearSummaries[drawerYear.value]) {
-    drawerYear.value = pickDefaultDrawerYearForMonth(matched, drawerMonth.value)
+    drawerYear.value = resolveDrawerYear(matched, drawerMonth.value)
   }
 })
 </script>
@@ -260,9 +267,9 @@ watch(consolidatedRows, (list) => {
     </div>
 
     <!-- Matrix Table -->
-    <div class="overflow-x-auto">
-      <table class="w-full min-w-[1040px] border-collapse text-left text-xs">
-        <thead>
+    <div class="min-w-0 lg:overflow-x-auto">
+      <table role="table" class="block w-full border-collapse text-left text-xs lg:table lg:min-w-[1040px]">
+        <thead class="hidden lg:table-header-group">
           <tr class="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wide text-slate-500">
             <th class="sticky left-0 z-10 bg-slate-50/95 px-4 py-2.5 text-left">Kebun</th>
             <th
@@ -279,7 +286,7 @@ watch(consolidatedRows, (list) => {
           </tr>
         </thead>
 
-        <tbody class="divide-y divide-slate-100">
+        <tbody role="rowgroup" class="block divide-y divide-slate-100 lg:table-row-group">
           <tr v-if="pagedRows.length === 0">
             <td colspan="16" class="px-5 py-10 text-center text-xs text-slate-500">
               Tidak ada kebun yang sesuai dengan pencarian atau filter status aktif.
@@ -288,7 +295,7 @@ watch(consolidatedRows, (list) => {
 
           <template v-for="row in pagedRows" :key="row.key">
             <tr
-              class="transition-colors"
+              role="row" class="grid grid-cols-6 items-center px-2 py-2 transition-colors lg:table-row lg:p-0"
               :class="
                 openDrawerKey === row.key
                   ? 'bg-slate-50/80'
@@ -296,7 +303,7 @@ watch(consolidatedRows, (list) => {
               "
             >
               <!-- Kebun Identity (Ultra-Clean: Zero Year Badges) -->
-              <td class="sticky left-0 z-10 whitespace-nowrap bg-inherit px-4 py-2.5">
+              <td role="cell" class="col-span-6 min-w-0 break-words bg-inherit px-2 py-2.5 lg:sticky lg:left-0 lg:z-10 lg:whitespace-nowrap lg:px-4">
                 <div class="flex items-center gap-2">
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
@@ -331,14 +338,15 @@ watch(consolidatedRows, (list) => {
               <td
                 v-for="m in 12"
                 :key="`${row.key}-m${m}`"
-                class="px-1 py-1.5 text-center"
+                role="cell" class="col-span-2 min-w-0 px-1 py-1.5 text-center"
                 :class="!isInActiveRange(m) ? 'opacity-40' : ''"
               >
+                <span class="mb-1 block text-[10px] font-semibold text-slate-500 lg:hidden">{{ RAINFALL_MONTH_SHORT[m - 1] }}</span>
                 <button
                   v-if="row.monthlyTotals[m - 1] !== null && row.monthlyTotals[m - 1] !== undefined"
                   type="button"
                   :title="`Lihat rincian harian ${row.estateName} — ${RAINFALL_MONTH_FULL[m - 1]}`"
-                  class="w-full min-w-[44px] rounded-md px-1.5 py-1 text-center text-[11px] font-semibold tabular-nums transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-600"
+                  class="w-full rounded-md px-1.5 py-1 lg:min-w-[44px] text-center text-[11px] font-semibold tabular-nums transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-600"
                   :class="
                     openDrawerKey === row.key && drawerMonth === m
                       ? 'ring-2 ring-emerald-500 bg-emerald-50 text-emerald-900 font-bold shadow-2xs'
@@ -352,25 +360,23 @@ watch(consolidatedRows, (list) => {
               </td>
 
               <!-- Total (mm) -->
-              <td class="whitespace-nowrap px-3 py-2.5 text-right font-extrabold tabular-nums text-slate-900">
+              <td role="cell" class="col-span-3 whitespace-nowrap px-2 py-2.5 text-left lg:px-3 lg:text-right font-extrabold tabular-nums text-slate-900">
+                <span class="block text-[10px] text-slate-500 lg:hidden">Total (mm)</span>
                 {{ isUnreported(row) ? '—' : formatRainfallInt(row.totalRainfallMm) }}
               </td>
 
               <!-- Iklim -->
-              <td class="whitespace-nowrap px-2.5 py-2.5 text-center">
-                <span
-                  v-if="row.climateType !== 'N/A'"
-                  class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-bold"
-                  :class="climateBadgeClass(row.climateType)"
-                  :title="`${row.climateLabel}${row.schmidtQ !== null ? ` (Q = ${row.schmidtQ}%)` : ''}`"
-                >
-                  Tipe {{ row.climateType }}
-                </span>
+              <td role="cell" class="col-span-3 whitespace-nowrap px-2 py-2.5 text-right lg:px-2.5 lg:text-center">
+                <RainfallClimateTypeTooltip v-if="row.climateType !== 'N/A'" :type="row.climateType" :schmidt-q="row.schmidtQ">
+                  <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-bold" :class="climateBadgeClass(row.climateType)">
+                    Tipe {{ row.climateType }}
+                  </span>
+                </RainfallClimateTypeTooltip>
                 <span v-else class="text-slate-300">—</span>
               </td>
 
               <!-- Aksi -->
-              <td class="whitespace-nowrap px-3.5 py-2.5 text-right">
+              <td role="cell" class="col-span-6 whitespace-nowrap px-2 py-2.5 text-right lg:px-3.5">
                 <button
                   v-if="isUnreported(row)"
                   type="button"
@@ -403,18 +409,27 @@ watch(consolidatedRows, (list) => {
             </tr>
 
             <!-- INLINE DAILY DRAWER DIRECTLY BENEATH EXPANDED ROW -->
-            <tr v-if="openDrawerKey === row.key" class="bg-white">
-              <td colspan="16" class="p-3 sm:p-4">
-                <div class="w-0 min-w-full max-w-full overflow-hidden">
+            <tr v-if="openDrawerKey === row.key" role="row" class="block bg-white lg:table-row">
+              <td role="cell" colspan="16" class="block min-w-0 p-2 sm:p-4 lg:table-cell">
+                <div class="min-w-0 max-w-full overflow-hidden lg:w-0 lg:min-w-full">
                   <RainfallInlineDailyDrawer
+                    v-if="drawerHasDailyData"
                     :summary="resolveActiveDrawerSummary(row)"
-                    :tracked-years="row.trackedYears"
+                    :daily-years="dailyAvailableYears"
+                    :historical-years="historicalYears"
                     :month="drawerMonth"
                     :daily-buckets="dailyBuckets"
                     @close="closeDrawer"
                     @select-month="handleDrawerMonthSwitch"
-                    @select-year="(yr) => handleDrawerYearSwitch(row, yr)"
                   />
+                  <div v-else class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    <p class="font-bold">Ringkasan bulanan {{ resolveActiveDrawerSummary(row).estateName }}</p>
+                    <p class="mt-1">
+                      {{ RAINFALL_MONTH_FULL[drawerMonth - 1] }}: {{ formatRainfallInt(resolveActiveDrawerSummary(row).monthlyTotals[drawerMonth - 1]) }} mm.
+                      Rincian harian tidak tersedia pada sumber historis bulanan.
+                    </p>
+                    <button type="button" class="mt-3 text-xs font-bold text-emerald-700 underline" @click="closeDrawer">Tutup ringkasan</button>
+                  </div>
                 </div>
               </td>
             </tr>

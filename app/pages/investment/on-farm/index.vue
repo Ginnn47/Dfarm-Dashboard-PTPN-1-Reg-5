@@ -193,19 +193,17 @@ const activeWorkbookName = computed(() => {
 })
 const onFarmUpdatedAt = computed(() => store.metadata.value?.uploadedAt ?? null)
 
+const awaitingMount = ref(true)
 onMounted(() => {
+  awaitingMount.value = false
   if (onFarmActiveSourceId.value === 'google-sheets') {
     store.loadRemoteOnFarmData().catch(() => {})
-  } else {
-    store.initOnFarmStore()
   }
 })
 
 watch(onFarmActiveSourceId, (newSource) => {
   if (newSource === 'google-sheets') {
     store.loadRemoteOnFarmData().catch(() => {})
-  } else if (newSource === 'development') {
-    store.activateDevelopmentData()
   }
 })
 
@@ -215,10 +213,7 @@ async function retryOnFarmRemote() {
   } catch {}
 }
 
-function switchToDevelopment() {
-  store.activateDevelopmentData()
-  setDomainActiveSource('investment-on-farm', 'development')
-}
+
 
 // Drawer Actions
 function openDrawer(projectCode: string) {
@@ -271,7 +266,7 @@ useDashboardEntranceAnimation(pageContainer, {
 
     <!-- Remote Source Loading State -->
     <DataLoadingState
-      v-if="store.isLoadingRemote.value"
+      v-if="awaitingMount || store.isLoadingRemote.value"
       status="loading"
       title="Memuat Data Investasi On-Farm"
       description="Dashboard sedang mengambil data tervalidasi dari Google Sheets melalui backend Nitro."
@@ -290,14 +285,7 @@ useDashboardEntranceAnimation(pageContainer, {
       @retry="retryOnFarmRemote"
     >
       <template #actions>
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-xl bg-[#00875a] hover:bg-[#00704a] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
-          @click="switchToDevelopment"
-        >
-          <HugeiconsIcon :icon="ArrowLeft01Icon" :size="16" />
-          <span>Kembali ke Development Data</span>
-        </button>
+
         <NuxtLink
           to="/data-source?domain=investment-on-farm"
           class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"

@@ -6,8 +6,12 @@ import { MatrixIcon, Calendar03Icon, ArrowDown01Icon, CircleMinusIcon } from '@h
 import type { FinancePeriodMeta, FinanceProfitLossData, FinanceProfitabilityMatrixItem } from '../../../../shared/api/finance.ts'
 import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
 import { financeCommodityColor } from '~/utils/financeCommodityColor'
+import { selectProfitabilityMatrixRows } from '~/utils/financeProfitabilityVisual'
 
-const props = defineProps<{ data: FinanceProfitLossData; meta?: FinancePeriodMeta }>()
+const props = defineProps<{
+  data: FinanceProfitLossData
+  meta?: FinancePeriodMeta
+}>()
 const selectedId = ref<string | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 const reducedMotion = ref(false)
@@ -21,28 +25,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   motionQuery?.removeEventListener('change', onMotionChange)
 })
-const hasNonZeroAmount = (value: number | null | undefined): boolean =>
-  value !== null && value !== undefined && Number.isFinite(value) && value !== 0
-function hasEstateProfitabilityData(row: FinanceProfitabilityMatrixItem): boolean {
-  if ([row.netSales?.real, row.hpp?.real, row.grossProfit?.real].some(hasNonZeroAmount)) return true
-  return row.grossProfitYtdTrend?.some((point) => hasNonZeroAmount(point.comparison?.real)) === true
-}
-const estateRows = computed(() => {
-  const selectedCommodity = props.meta?.selectedCommodity
-  const seen = new Set<string>()
-  const visible: FinanceProfitabilityMatrixItem[] = []
-  for (const row of props.data.profitabilityMatrix) {
-    if (row.kind !== 'estate' || !row.commodity || !row.estateCode) continue
-    if (selectedCommodity && selectedCommodity !== 'all' && row.commodity !== selectedCommodity) continue
-    if (!hasEstateProfitabilityData(row)) continue
-    const key = `${row.commodity}/${row.estateCode}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    visible.push(row)
-  }
-  return visible
-})
-const rows = estateRows
+const rows = computed(() => selectProfitabilityMatrixRows(props.data.profitabilityMatrix, props.meta ?? props.data.effectivePeriod))
 const active = computed(() => rows.value.find((row) => row.id === selectedId.value) ?? null)
 const year = computed(() => props.meta?.year ?? props.data.effectivePeriod?.year ?? 2026)
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul']
@@ -64,15 +47,15 @@ async function toggle(row: FinanceProfitabilityMatrixItem, event: MouseEvent) {
 }
 
 function amount(value: number | null | undefined) {
-  return value == null || value === 0 ? '—' : formatRupiahCompact(value).replace(' Miliar', ' M').replace(' Juta', ' Jt')
+  return value == null ? '—' : value === 0 ? 'Rp0' : formatRupiahCompact(value).replace(' Miliar', ' M').replace(' Juta', ' Jt')
 }
 function signedEffect(value: number | null | undefined) {
-  if (value == null || value === 0) return '—'
+  if (value == null || value === 0) return amount(value)
   return (value >= 0 ? '+' : '−') + amount(Math.abs(value))
 }
 function result(row: FinanceProfitabilityMatrixItem) {
   const value = row.grossProfit?.real
-  return value == null ? '—' : value > 0 ? 'Laba' : value < 0 ? 'Margin Negatif' : 'Impas'
+  return value == null ? 'Data belum tersedia' : value > 0 ? 'Laba' : value < 0 ? 'Margin Negatif' : 'Impas'
 }
 function sourceLabel(value: number | null | undefined) {
   return value == null ? '—' : value === 0 ? 'Rp0' : amount(value)
@@ -87,7 +70,7 @@ const chartOption = computed(() => ({
   animationDurationUpdate: reducedMotion.value ? 0 : 450,
   animationEasingUpdate: 'cubicInOut' as const,
   color: ['#FF6900', '#32B56A'],
-  grid: { left: 54, right: 12, top: 18, bottom: 40, containLabel: false },
+  grid: { left: 10, right: 8, top: 32, bottom: 10, containLabel: true },
   legend: { show: true, top: 0, right: 4, icon: 'roundRect', itemWidth: 11, itemHeight: 11,
     textStyle: { color: '#334155', fontSize: 11, fontWeight: 600 }, data: ['REAL', 'RKAP'] },
   xAxis: { type: 'category' as const, data: monthNames, axisTick: { show: false },
@@ -149,29 +132,29 @@ const chartOption = computed(() => ({
       </span>
     </header>
 
-    <div v-if="rows.length" ref="listRef" class="mt-3 max-h-[520px] overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]">
+    <div v-if="rows.length" ref="listRef" class="mt-3 lg:max-h-[520px] lg:overflow-y-auto lg:overscroll-contain lg:pr-1 lg:[scrollbar-width:thin]">
       <article v-for="row in rows" :key="row.id" class="border-b border-slate-200/80 transition-colors last:border-b-0"
         :class="selectedId === row.id ? 'my-2 rounded-xl border border-slate-300 bg-slate-50/80 shadow-xs' : 'hover:bg-slate-50/60'">
-        <button type="button" class="grid w-full grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 py-3 text-left focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-orange-500 sm:grid-cols-[4.75rem_minmax(10rem,1.4fr)_minmax(7rem,0.9fr)_minmax(6rem,0.7fr)_minmax(9rem,0.95fr)_1.25rem]"
+        <button type="button" class="grid w-full grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2 sm:gap-x-4 gap-y-2 px-3 py-3 text-left focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-orange-500 lg:grid-cols-[4.75rem_minmax(0,1.4fr)_minmax(0,.9fr)_minmax(0,.7fr)_minmax(0,.95fr)_1.25rem]"
           :aria-expanded="selectedId === row.id" :aria-controls="'diagnosis-' + row.id" @click="toggle(row, $event)">
           <span class="rounded-lg border px-2 py-1 text-center text-xs font-extrabold tracking-wide text-slate-900 sm:text-sm"
             :style="{ backgroundColor: `${financeCommodityColor(row.commodity)}24`, borderColor: `${financeCommodityColor(row.commodity)}75` }">{{ row.estateCode ?? '—' }}</span>
           <span class="min-w-0"><strong class="block truncate text-sm font-extrabold text-slate-900">{{ row.estateName ?? row.label }}</strong>
             <small class="block truncate text-xs text-slate-600">{{ row.commodityName ?? row.commodity }}<span v-if="row.reportingEntity?.kind === 'group'"> · Kelompok</span></small></span>
-          <span class="col-span-2 pl-1 sm:col-span-1 sm:pl-0"><small class="block text-[11px] font-medium text-slate-500">Laba Kotor</small><strong class="text-sm font-extrabold tabular-nums text-slate-900">{{ amount(row.grossProfit?.real) }}</strong></span>
+          <span class="col-span-2 pl-1 lg:col-span-1 lg:pl-0"><small class="block text-[11px] font-medium text-slate-500">Laba Kotor</small><strong class="text-sm font-extrabold tabular-nums text-slate-900">{{ amount(row.grossProfit?.real) }}</strong></span>
           <span class="pl-1 sm:pl-0"><small class="block text-[11px] font-medium text-slate-500">Margin Kotor</small><strong class="text-sm font-extrabold tabular-nums text-slate-900">{{ formatPercent(row.grossMarginReal) }}</strong></span>
           <span class="flex flex-col items-start gap-0.5 sm:items-end">
-            <strong v-if="row.grossProfit?.real != null && row.grossProfit.real < 0" class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-[#9f1239]">
+            <strong v-if="row.grossProfit?.real != null && row.grossProfit.real < 0" class="inline-flex max-w-full items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-[#9f1239]">
               <HugeiconsIcon :icon="CircleMinusIcon" :size="14" :stroke-width="2.2" class="shrink-0" aria-hidden="true" />Margin Negatif
             </strong>
-            <strong v-else class="whitespace-nowrap rounded-full border px-3 py-0.5 text-xs font-bold"
+            <strong v-else class="max-w-full break-words rounded-full border px-3 py-0.5 text-xs font-bold"
               :class="row.grossProfit?.real == null ? 'border-slate-200 bg-slate-100 text-slate-600' : row.grossProfit.real > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-slate-100 text-slate-700'">{{ result(row) }}</strong>
           </span>
           <HugeiconsIcon :icon="ArrowDown01Icon" :size="18" :stroke-width="2" class="justify-self-end text-slate-500 transition-transform" :class="selectedId === row.id ? 'rotate-180 text-slate-800' : ''" aria-hidden="true" />
         </button>
 
         <Transition name="matrix-expand">
-        <div v-if="selectedId === row.id" :id="'diagnosis-' + row.id" class="grid gap-4 px-3 pb-3.5 pt-1 lg:grid-cols-[minmax(0,42fr)_minmax(0,58fr)]" aria-label="Detail pembentukan laba dan tren bulanan">
+        <div v-if="selectedId === row.id" :id="'diagnosis-' + row.id" class="grid min-w-0 grid-cols-1 gap-4 px-2 pb-3.5 pt-1 sm:px-3 lg:grid-cols-[minmax(0,42fr)_minmax(0,58fr)]" aria-label="Detail pembentukan laba dan tren bulanan">
           <div class="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3">
             <h3 class="text-[13px] font-extrabold leading-tight text-slate-900">Pembentukan Laba <span class="text-[11px] font-medium text-slate-500">(REAL · YTD Juli)</span></h3>
             <ol class="mt-2 divide-y divide-slate-100">
@@ -187,12 +170,12 @@ const chartOption = computed(() => ({
             <p v-if="row.reportingEntity?.kind === 'group'" class="mt-2 text-xs text-slate-600">Kelompok RKAP: {{ row.reportingEntity.label }} · Anggota REAL: {{ row.reportingEntity.sourceEstateCodes.join(', ') }}</p>
           </div>
 
-          <div class="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <div class="min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-3 sm:px-4">
             <div class="flex flex-wrap items-start justify-between gap-2"><div><h3 class="text-[13px] font-extrabold leading-tight text-slate-900">Tren Laba Kotor YTD</h3><p class="text-[11px] leading-snug text-slate-500">Jan–Jul {{ year }} · REAL vs RKAP</p></div><span class="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">Rp · kumulatif</span></div>
             <ClientOnly>
-              <VChart v-if="hasChartData" :option="chartOption" autoresize class="mt-2 h-[200px] w-full" aria-label="Tren Laba Kotor YTD REAL dan RKAP" />
+              <VChart v-if="hasChartData" :option="chartOption" autoresize class="mt-2 h-[250px] w-full sm:h-[220px]" aria-label="Tren Laba Kotor YTD REAL dan RKAP" />
               <p v-else class="mt-3 flex h-[180px] items-center justify-center rounded-lg bg-slate-50 px-3 text-center text-xl text-slate-400">—</p>
-              <template #fallback><div class="mt-2 h-[200px] rounded-lg bg-slate-50" /></template>
+              <template #fallback><div class="mt-2 h-[250px] rounded-lg sm:h-[220px] bg-slate-50" /></template>
             </ClientOnly>
           </div>
         </div>

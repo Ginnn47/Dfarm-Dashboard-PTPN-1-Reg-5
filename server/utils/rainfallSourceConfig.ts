@@ -30,6 +30,8 @@ export interface RainfallGoogleSourceConfig {
 
 export interface RainfallSourceConfigOptions {
   tahun?: number
+  /** Limits the configured years for an additive consumer without changing v1 defaults. */
+  years?: number[]
   env?: Record<string, string | undefined>
 }
 
@@ -171,8 +173,11 @@ export function getRainfallGoogleSourceConfig(
   const allSources: RainfallGoogleSheetConfig[] = []
   const configuredYears: number[] = []
 
-  for (const year of SUPPORTED_RAINFALL_YEARS) {
-    const { spreadsheetId, rawSheetsJson } = resolveYearRawConfig(config, env, year)
+  const requestedYears = options.years ?? [...SUPPORTED_RAINFALL_YEARS]
+  for (const year of requestedYears) {
+    if (!SUPPORTED_RAINFALL_YEARS.includes(year as (typeof SUPPORTED_RAINFALL_YEARS)[number])) continue
+    const supportedYear = year as (typeof SUPPORTED_RAINFALL_YEARS)[number]
+    const { spreadsheetId, rawSheetsJson } = resolveYearRawConfig(config, env, supportedYear)
     if (!spreadsheetId) continue
 
     if (!isValidRainfallSpreadsheetId(spreadsheetId)) {

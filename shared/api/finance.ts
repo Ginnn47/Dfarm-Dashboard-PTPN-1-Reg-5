@@ -16,6 +16,8 @@
  * - Preserves null vs zero vs dash vs formula error semantics
  */
 
+export const FINANCE_MAX_CUTOFF_MONTH = 11
+
 export type FinanceCommodity = 'karet' | 'teh' | 'arabika' | 'robusta' | 'edelweis' | 'bulk'
 
 export interface FinanceCommodityMeta {
@@ -600,6 +602,33 @@ export interface FinanceCashCostData {
 // API RESPONSE ENVELOPES
 // =============================================================================
 
+export interface FinanceSheetDiagnostic {
+  workbook: 'eva' | 'lm13'
+  sheetName: string
+  range: string
+  rowsRead: number
+  status: 'ok' | 'empty' | 'failed'
+  truncationRisk: boolean
+}
+
+export interface FinanceSourceDiagnostics {
+  totalRowsRead: number
+  evaRowsRead: number
+  lm13RowsRead: number
+  evaSheetsRead: number
+  evaSheetsConfigured: number
+  lm13SheetsRead: number
+  lm13SheetsConfigured: number
+  lm13RecordCount: number
+  commoditiesDetected: FinanceCommodity[]
+  estatesDetected: number
+  evaStatus: 'ok' | 'degraded'
+  evaReadError: string | null
+  truncationRiskSheets: string[]
+  warnings: string[]
+  sheets: FinanceSheetDiagnostic[]
+}
+
 export interface FinanceDashboardMeta {
   reportingPeriod: FinancePeriodMeta
   unit: {
@@ -609,6 +638,7 @@ export interface FinanceDashboardMeta {
     areal: 'HA'
   }
   generatedAt: string
+  diagnostics?: FinanceSourceDiagnostics
 }
 
 export interface FinanceDashboardSuccess<T> {

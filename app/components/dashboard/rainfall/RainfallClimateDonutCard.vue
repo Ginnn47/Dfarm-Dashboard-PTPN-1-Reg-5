@@ -1,36 +1,56 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { EChartsOption } from 'echarts'
+import { format } from 'echarts/core'
 import VChart from 'vue-echarts'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Cancel01Icon, InformationCircleIcon, MoonCloudFastWindIcon } from '@hugeicons/core-free-icons'
-import type { RainfallDashboardPayload } from '../../../../shared/api/rainfall'
+import type { RainfallDashboardPayload, RainfallEstateSummary } from '../../../../shared/api/rainfall'
 import {
   BMKG_VISUAL_MAP,
+  RAINFALL_CLIMATE_TYPES,
   formatRainfallInt,
   formatRainfallNumber,
+  summarizeAnnualRainfallClimateComposition,
 } from '~/utils/rainfallPresentation'
+import RainfallClimateTypeTooltip from './RainfallClimateTypeTooltip.vue'
 
-type ClimateViewMode = 'monthly' | 'daily'
+type ClimateViewMode = 'annual' | 'daily'
 
 const props = defineProps<{
   climateMonthly: RainfallDashboardPayload['climateMonthly']
   climateDailyBmkg: RainfallDashboardPayload['climateDailyBmkg']
+  estateSummaries: RainfallEstateSummary[]
+  dailyAvailable: boolean
+  selectedYear: 'ALL' | number
+  selectedEstate: string
+  bulanAwal: number
+  bulanAkhir: number
 }>()
 
-const mode = ref<ClimateViewMode>('monthly')
+const mode = ref<ClimateViewMode>('daily')
+const forcedAnnualFallback = ref(false)
 const showInfo = ref(false)
 const infoContainerRef = ref<HTMLElement | null>(null)
 
-const schmidtTypesInfo = [
-  { type: 'A', range: '< 14,3%', label: 'Sangat Basah' },
-  { type: 'B', range: '14,3–33,3%', label: 'Basah' },
-  { type: 'C', range: '33,3–60%', label: 'Agak Basah' },
-  { type: 'D', range: '60–100%', label: 'Sedang' },
-  { type: 'E', range: '100–167%', label: 'Agak Kering' },
-  { type: 'F', range: '167–300%', label: 'Kering' },
-  { type: 'G', range: '300–700%', label: 'Sangat Kering' },
-  { type: 'H', range: '≥ 700%', label: 'Luar Biasa Kering' },
-] as const
+watch(() => props.dailyAvailable, (available) => {
+  if (!available && mode.value === 'daily') {
+    mode.value = 'annual'
+    forcedAnnualFallback.value = true
+  } else if (available && forcedAnnualFallback.value) {
+    mode.value = 'daily'
+    forcedAnnualFallback.value = false
+  }
+}, { immediate: true })
+
+function selectMode(next: ClimateViewMode) {
+  if (next === 'daily' && !props.dailyAvailable) return
+  mode.value = next
+  forcedAnnualFallback.value = false
+}
+
+const schmidtTypesInfo = Object.values(RAINFALL_CLIMATE_TYPES)
+const climateCategories = [...schmidtTypesInfo, { type: 'N/A', label: 'Belum terklasifikasi', color: '#64748b' }] as const
 
 const bmkgClassesInfo = [
   { key: 'kering' as const, label: 'Kering', range: '0 mm/hari' },
@@ -65,103 +85,87 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleDocKeyDown)
 })
 
-const monthlyRows = computed(() => {
-  const total = Math.max(
-    props.climateMonthly.bulanBasah +
-      props.climateMonthly.bulanLembap +
-      props.climateMonthly.bulanKering,
-    1,
-  )
-  return [
-    {
-      key: 'basah',
-      label: 'Bulan Basah (>100 mm)',
-      count: props.climateMonthly.bulanBasah,
-      pct: (props.climateMonthly.bulanBasah / total) * 100,
-      color: '#0284c7',
-    },
-    {
-      key: 'lembap',
-      label: 'Bulan Lembap (60–100 mm)',
-      count: props.climateMonthly.bulanLembap,
-      pct: (props.climateMonthly.bulanLembap / total) * 100,
-      color: '#14b8a6',
-    },
-    {
-      key: 'kering',
-      label: 'Bulan Kering (<60 mm)',
-      count: props.climateMonthly.bulanKering,
-      pct: (props.climateMonthly.bulanKering / total) * 100,
-      color: '#f59e0b',
-    },
-  ]
-})
 
 const dailyRows = computed(() =>
-  props.climateDailyBmkg.categories.map((cat) => ({
-    ...cat,
-    color: BMKG_VISUAL_MAP[cat.category]?.color ?? '#94a3b8',
-  })),
+  bmkgClassesInfo.map((category) => {
+    const observed = props.climateDailyBmkg.categories.find(({ category: key }) => key === category.key)
+    return {
+      ...category,
+      days: observed?.days ?? 0,
+      percentage: observed?.percentage ?? 0,
+      color: BMKG_VISUAL_MAP[category.key].color,
+    }
+  }),
 )
 
+const compositionBuckets = computed(() => summarizeAnnualRainfallClimateComposition(
+  props.estateSummaries, props.selectedYear, props.bulanAwal, props.bulanAkhir,
+))
+const visibleClimateCategories = computed(() => climateCategories.filter(({ type }) =>
+  compositionBuckets.value.some((bucket) => bucket.counts[type] > 0),
+))
+
 const hasData = computed(() => {
-  if (mode.value === 'monthly') return props.climateMonthly.totalObservedMonths > 0
+  if (mode.value === 'annual') return compositionBuckets.value.length > 0
   return props.climateDailyBmkg.totalValidDays > 0
 })
 
 const description = computed(() =>
-  mode.value === 'monthly'
-    ? 'Distribusi bulan Basah, Lembap, & Kering menurut klasifikasi Schmidt-Ferguson.'
-    : 'Distribusi intensitas curah hujan harian berdasarkan 6 ambang standar BMKG.',
+  mode.value === 'annual'
+    ? 'Komposisi tipe iklim Schmidt–Ferguson per tahun pada rentang analisis aktif.'
+    : 'Distribusi intensitas curah hujan harian menurut kategori BMKG.',
 )
 
 const footerText = computed(() => {
-  if (mode.value === 'monthly') {
-    const qText = props.climateMonthly.schmidtQ !== null
-      ? `${formatRainfallNumber(props.climateMonthly.schmidtQ, 1)}%`
-      : '—'
-    return `Schmidt-Ferguson: Q = (Bulan Kering / Bulan Basah) × 100% = ${qText} → Tipe ${props.climateMonthly.climateType} (${props.climateMonthly.climateLabel}).`
+  if (mode.value === 'annual') {
+    const singleEstateYear = props.selectedYear !== 'ALL' && props.selectedEstate !== 'ALL'
+    if (singleEstateYear && props.climateMonthly.schmidtQ !== null) {
+      return `Schmidt–Ferguson: Q ${formatRainfallNumber(props.climateMonthly.schmidtQ, 1)}%, Tipe ${props.climateMonthly.climateType}.`
+    }
+    return 'Setiap kebun dihitung sekali per tahun. Tipe iklim menggunakan rasio bulan kering terhadap bulan basah dalam rentang aktif.'
   }
   return `Total ${formatRainfallInt(props.climateDailyBmkg.totalValidDays)} hari pengamatan valid (sel kosong tidak dihitung sebagai hari kering).`
 })
 
-const chartOption = computed(() => {
-  const data =
-    mode.value === 'monthly'
-      ? monthlyRows.value.map((r) => ({
-          name: r.label,
-          value: r.count,
-          itemStyle: { color: r.color },
-        }))
-      : dailyRows.value.map((r) => ({
-          name: r.label,
-          value: r.days,
-          itemStyle: { color: r.color },
-        }))
+const tooltipStyle = {
+  confine: true,
+  backgroundColor: '#ffffff',
+  borderColor: '#cbd5e1',
+  borderWidth: 1,
+  borderRadius: 12,
+  padding: 0,
+  extraCssText: 'max-width:min(270px,calc(100vw - 32px));white-space:normal;overflow:hidden;box-shadow:0 12px 30px rgba(15,23,42,.18);',
+  textStyle: { color: '#0f172a', fontSize: 11 },
+}
+
+const chartOption = computed<EChartsOption>(() => {
+  const data = dailyRows.value.map((r) => ({
+    name: r.label,
+    value: r.days,
+    itemStyle: { color: r.color },
+  }))
 
   return {
     animationDuration: 500,
     tooltip: {
+      ...tooltipStyle,
       trigger: 'item',
-      backgroundColor: '#ffffff',
-      borderColor: '#e2e8f0',
-      borderWidth: 1,
-      borderRadius: 12,
-      padding: [10, 14],
-      extraCssText: 'box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);',
-      textStyle: { color: '#0f172a', fontSize: 12 },
-      formatter: (params: any) => {
-        const unit = mode.value === 'monthly' ? 'bulan' : 'hari'
-        const dotColor = params.color || '#0284c7'
+      formatter: (params) => {
+        const item = Array.isArray(params) ? params[0] : params
+        const row = dailyRows.value[item?.dataIndex ?? -1]
+        if (!row) return ''
         return `
-          <div style="min-width:170px">
-            <div style="display:flex;align-items:center;gap:7px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #f1f5f9">
-              <span style="width:8px;height:8px;border-radius:99px;background:${dotColor};display:inline-block;flex-shrink:0"></span>
-              <strong style="font-size:12.5px;font-weight:800;color:#0f172a">${params.name}</strong>
+          <div style="width:210px;max-width:100%;line-height:1.35">
+            <div style="padding:9px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;border-left:3px solid ${row.color}">
+              <strong style="font-size:13px">${row.label}</strong>
+              <div style="color:#475569">${format.encodeHTML(row.range)}</div>
             </div>
-            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:12px">
-              <span style="color:#64748b">Jumlah</span>
-              <strong style="color:#0f172a;font-variant-numeric:tabular-nums">${formatRainfallInt(params.value)} ${unit} <span style="color:#94a3b8;font-weight:600">(${formatRainfallNumber(params.percent, 1)}%)</span></strong>
+            <div style="padding:9px 12px;font-variant-numeric:tabular-nums">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                <strong style="font-size:18px">${formatRainfallInt(row.days)} <span style="font-size:11px">hari</span></strong>
+                <strong style="padding:3px 7px;border-radius:6px;background:#e0f2fe;color:#075985">${formatRainfallNumber(row.percentage, 1)}%</strong>
+              </div>
+              <div style="margin-top:3px;color:#475569">Dari ${formatRainfallInt(props.climateDailyBmkg.totalValidDays)} hari pengamatan valid</div>
             </div>
           </div>
         `
@@ -170,14 +174,14 @@ const chartOption = computed(() => {
     series: [
       {
         type: 'pie',
-        radius: ['58%', '84%'],
+        radius: ['59%', '94%'],
         center: ['50%', '50%'],
         avoidLabelOverlap: true,
-        padAngle: 1.5,
+        padAngle: 0.4,
         itemStyle: {
-          borderRadius: 5,
+          borderRadius: 3,
           borderColor: '#ffffff',
-          borderWidth: 2,
+          borderWidth: 1,
         },
         label: { show: false },
         emphasis: {
@@ -189,6 +193,78 @@ const chartOption = computed(() => {
     ],
   }
 })
+
+const annualChartOption = computed<EChartsOption>(() => ({
+  animationDuration: 450,
+  grid: { top: 10, right: 8, bottom: 25, left: 42 },
+  tooltip: {
+    ...tooltipStyle,
+    trigger: 'item',
+    formatter: (params) => {
+      const item = Array.isArray(params) ? params[0] : params
+      const bucket = compositionBuckets.value[item?.dataIndex ?? -1]
+      const selected = visibleClimateCategories.value[item?.seriesIndex ?? -1]
+      if (!bucket || !selected) return ''
+      const leaders = bucket.leadingTypes.length
+        ? `Tipe terbanyak: ${bucket.leadingTypes.join(', ')}`
+        : 'Belum ada tipe terklasifikasi'
+      const climate = selected.type === 'N/A' ? null : RAINFALL_CLIMATE_TYPES[selected.type]
+      const context = climate
+        ? `<div style="color:#475569">Rentang Q (%) · ${format.encodeHTML(climate.range)}</div><div style="color:#475569">Vegetasi umum · ${climate.vegetation}</div>`
+        : ''
+      const details = visibleClimateCategories.value.filter(({ type }) => bucket.counts[type] > 0).map(({ type, color }) => {
+        const count = bucket.counts[type]
+        const label = type === 'N/A' ? 'N/A' : `Tipe ${type}`
+        const background = type === selected.type ? '#f1f5f9' : '#fff'
+        return `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 6px;border-radius:4px;background:${background}"><span><span style="color:${color}">●</span> ${label}</span><strong>${formatRainfallInt(count)} kebun · ${formatRainfallNumber(count / bucket.totalEstates * 100, 1)}%</strong></div>`
+      }).join('')
+      const title = climate ? `Tipe ${climate.type} · ${climate.label}` : 'N/A · Belum terklasifikasi'
+      return `<div style="width:244px;max-width:100%;line-height:1.35;font-variant-numeric:tabular-nums">
+        <div style="padding:8px 11px;background:#f8fafc;border-bottom:1px solid #e2e8f0;border-left:3px solid ${selected.color}">
+          <div style="color:#475569">${bucket.year} · ${formatRainfallInt(bucket.totalEstates)} kebun dengan catatan</div>
+          <strong style="font-size:13px">${title}</strong>${context}
+        </div>
+        <div style="padding:7px 9px"><strong style="display:block;padding:0 6px 3px">${leaders}</strong>${details}</div>
+      </div>`
+    },
+  },
+  xAxis: {
+    type: 'category',
+    data: compositionBuckets.value.map(({ year }) => String(year)),
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: '#cbd5e1' } },
+    axisLabel: { color: '#475569', fontSize: 10, interval: 0, hideOverlap: true },
+  },
+  yAxis: {
+    type: 'value', min: 0, max: 100, interval: 25,
+    axisLabel: { formatter: '{value}%', color: '#64748b', fontSize: 10 },
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { lineStyle: { color: '#e8edf3', type: 'dashed' } },
+  },
+  series: visibleClimateCategories.value.map(({ type, color }) => ({
+    name: type === 'N/A' ? type : `Tipe ${type}`,
+    type: 'bar',
+    stack: 'climate',
+    barMaxWidth: 54,
+    itemStyle: { color },
+    label: {
+      show: true,
+      position: 'inside',
+      color: '#ffffff',
+      fontSize: 10,
+      fontWeight: 700,
+      textShadowColor: 'rgba(15, 23, 42, 0.6)',
+      textShadowBlur: 2,
+      formatter: ({ value }) => typeof value === 'number' && value >= 6
+        ? `${formatRainfallNumber(value, Number.isInteger(value) ? 0 : 1)}%`
+        : '',
+    },
+    labelLayout: { hideOverlap: true },
+    emphasis: { focus: 'series', itemStyle: { borderColor: '#334155', borderWidth: 1 } },
+    data: compositionBuckets.value.map((bucket) => bucket.counts[type] / bucket.totalEstates * 100),
+  })),
+}))
 </script>
 
 <template>
@@ -214,18 +290,20 @@ const chartOption = computed(() => {
           <button
             type="button"
             class="rounded-lg px-2.5 py-1 transition-all cursor-pointer"
-            :class="mode === 'monthly' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
-            :aria-pressed="mode === 'monthly'"
-            @click="mode = 'monthly'"
+            :class="mode === 'annual' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
+            :aria-pressed="mode === 'annual'"
+            @click="selectMode('annual')"
           >
-            Bulanan (Iklim)
+            Iklim (Per Tahun)
           </button>
           <button
             type="button"
-            class="rounded-lg px-2.5 py-1 transition-all cursor-pointer"
+            :disabled="!dailyAvailable"
+            class="rounded-lg px-2.5 py-1 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
             :class="mode === 'daily' ? 'bg-white text-sky-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
             :aria-pressed="mode === 'daily'"
-            @click="mode = 'daily'"
+            :title="dailyAvailable ? 'Lihat kategori BMKG harian' : 'Data harian tidak tersedia pada filter aktif'"
+            @click="selectMode('daily')"
           >
             Harian (BMKG)
           </button>
@@ -252,7 +330,7 @@ const chartOption = computed(() => {
           v-if="showInfo"
           role="dialog"
           aria-label="Panduan Klasifikasi Iklim & Intensitas BMKG"
-          class="absolute right-0 top-full z-40 mt-2 w-[340px] max-w-[90vw] rounded-2xl border border-emerald-200/90 bg-white p-4 text-left shadow-xl ring-1 ring-slate-900/5 sm:w-[370px]"
+          class="z-40 mt-2 w-full sm:absolute sm:right-0 sm:top-full sm:max-w-[90vw] rounded-2xl border border-emerald-200/90 bg-white p-4 text-left shadow-xl ring-1 ring-slate-900/5 sm:w-[370px]"
         >
           <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
             <div>
@@ -260,7 +338,7 @@ const chartOption = computed(() => {
                 Panduan Klasifikasi Iklim &amp; BMKG
               </p>
               <p class="mt-0.5 text-[11px] text-slate-500">
-                Acuan standar perhitungan mode bulanan dan harian.
+                Acuan klasifikasi iklim dan intensitas harian.
               </p>
             </div>
             <button
@@ -274,13 +352,12 @@ const chartOption = computed(() => {
           </div>
 
           <div class="mt-3 space-y-3.5 text-[11px] leading-relaxed text-slate-600">
-            <!-- Section 1: Mode Bulanan -->
             <div class="space-y-2">
               <p class="text-[11.5px] font-extrabold text-emerald-800">
-                1. Mode Bulanan — Schmidt-Ferguson (Q%)
+                Schmidt–Ferguson (Q%)
               </p>
               <p>
-                Mengukur tingkat kebasahan iklim wilayah berdasarkan perbandingan rata-rata bulan kering terhadap bulan basah.
+                Tipe A–H dihitung dari pola bulan basah dan kering tiap kebun dalam rentang analisis pada tahun masing-masing.
               </p>
               <div class="rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-2 text-[10.5px] font-bold text-emerald-950">
                 Q = (Jumlah Bulan Kering ÷ Jumlah Bulan Basah) × 100%
@@ -291,21 +368,18 @@ const chartOption = computed(() => {
                 <span class="rounded-md bg-amber-50 px-2 py-0.5 text-amber-800">Kering &lt;60 mm</span>
               </div>
               <div class="grid grid-cols-2 gap-1.5 pt-0.5">
-                <div
-                  v-for="item in schmidtTypesInfo"
-                  :key="item.type"
-                  class="flex items-center justify-between gap-1 rounded-lg border border-slate-100 bg-slate-50/80 px-2 py-1"
-                >
-                  <span class="font-extrabold text-slate-800">Tipe {{ item.type }}</span>
-                  <span class="truncate text-[10px] text-slate-500">{{ item.range }} · {{ item.label }}</span>
-                </div>
+                <RainfallClimateTypeTooltip v-for="item in schmidtTypesInfo" :key="item.type" :type="item.type">
+                  <span class="w-full rounded-lg border border-slate-100 bg-slate-50/80 px-2 py-1 text-[10px] text-slate-600">
+                    <strong class="text-slate-800">{{ item.type }}</strong> · {{ item.label }}
+                  </span>
+                </RainfallClimateTypeTooltip>
               </div>
             </div>
 
             <!-- Section 2: Mode Harian -->
             <div class="space-y-1.5 border-t border-slate-100 pt-3">
               <p class="text-[11.5px] font-extrabold text-sky-800">
-                2. Mode Harian — Intensitas BMKG (mm/hari)
+                Intensitas BMKG (mm/hari)
               </p>
               <div class="grid grid-cols-2 gap-1.5">
                 <div
@@ -330,92 +404,48 @@ const chartOption = computed(() => {
       </div>
     </template>
 
-    <div class="grid h-full grid-cols-1 items-center gap-5 sm:grid-cols-12">
-      <!-- Donut Container with Center Label -->
-      <div class="relative mx-auto flex h-[220px] w-[220px] items-center justify-center sm:col-span-5">
+    <div v-if="mode === 'annual'" class="flex h-full min-w-0 flex-col justify-center gap-3">
+      <p v-if="!dailyAvailable" class="text-[11px] text-slate-500">Data harian BMKG tidak tersedia pada filter aktif.</p>
+      <p class="text-xs font-semibold text-slate-700">Persentase kebun dengan catatan</p>
+      <div class="h-[clamp(19rem,42vh,24rem)] max-h-[28rem] min-w-0 grow" role="img" aria-label="Komposisi tipe iklim per tahun">
+        <ClientOnly>
+          <VChart :option="annualChartOption" autoresize class="h-full w-full" />
+          <template #fallback><div class="flex h-full items-center justify-center text-xs text-slate-400">Memuat grafik...</div></template>
+        </ClientOnly>
+      </div>
+      <ul aria-label="Legenda tipe iklim" class="flex flex-wrap justify-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-[11px] text-slate-600">
+        <li v-for="category in visibleClimateCategories" :key="category.type">
+          <RainfallClimateTypeTooltip :type="category.type">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="size-2.5 shrink-0 rounded-sm" :style="{ backgroundColor: category.color }" aria-hidden="true" />
+              <span><strong class="text-slate-800">{{ category.type === 'N/A' ? category.type : `Tipe ${category.type}` }}</strong> · {{ category.label }}</span>
+            </span>
+          </RainfallClimateTypeTooltip>
+        </li>
+      </ul>
+    </div>
+
+    <div v-else class="min-w-0 space-y-3">
+      <div class="relative mx-auto aspect-square w-full max-w-[23rem]" role="img" aria-label="Distribusi hari menurut intensitas BMKG">
         <ClientOnly>
           <VChart :option="chartOption" autoresize class="h-full w-full" />
-          <template #fallback>
-            <div class="flex h-full w-full items-center justify-center text-xs text-slate-400">
-              Memuat grafik...
-            </div>
-          </template>
+          <template #fallback><div class="flex h-full w-full items-center justify-center text-xs text-slate-400">Memuat grafik...</div></template>
         </ClientOnly>
         <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
-          <template v-if="mode === 'monthly'">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Tipe {{ climateMonthly.climateType }}
-            </span>
-            <span class="mt-0.5 text-xl font-extrabold tabular-nums text-slate-900">
-              {{ climateMonthly.schmidtQ !== null ? `${formatRainfallNumber(climateMonthly.schmidtQ, 1)}%` : '—' }}
-            </span>
-            <span class="mt-0.5 text-[10.5px] font-semibold leading-tight text-slate-500">
-              {{ climateMonthly.climateLabel }}
-            </span>
-          </template>
-          <template v-else>
-            <span class="text-xl font-extrabold tabular-nums text-slate-900">
-              {{ formatRainfallInt(climateDailyBmkg.totalValidDays) }}
-            </span>
-            <span class="mt-0.5 text-[11px] font-semibold text-slate-500">
-              Hari Teramati
-            </span>
-          </template>
+          <span class="text-2xl font-extrabold tabular-nums text-slate-900 sm:text-3xl">{{ formatRainfallInt(climateDailyBmkg.totalValidDays) }}</span>
+          <span class="mt-0.5 text-xs font-semibold text-slate-600">Hari teramati</span>
         </div>
       </div>
-
-      <!-- Breakdown Legend -->
-      <div class="min-w-0 sm:col-span-7">
-        <!-- Monthly SF Breakdown -->
-        <div v-if="mode === 'monthly'" class="space-y-3.5">
-          <div v-for="row in monthlyRows" :key="row.key" class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2 text-xs">
-              <span class="flex items-center gap-2 font-semibold text-slate-700">
-                <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: row.color }" aria-hidden="true" />
-                {{ row.label }}
-              </span>
-              <span class="font-bold tabular-nums text-slate-900">
-                {{ formatRainfallInt(row.count) }} bln
-                <span class="font-medium text-slate-500">({{ formatRainfallNumber(row.pct, 1) }}%)</span>
-              </span>
-            </div>
-            <div class="h-2 overflow-hidden rounded-full bg-slate-100">
-              <div
-                class="h-full rounded-full transition-all duration-500"
-                :style="{ width: `${Math.min(100, row.pct)}%`, backgroundColor: row.color }"
-              />
-            </div>
+      <ul aria-label="Legenda intensitas BMKG" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-3 border-t border-slate-100 pt-3">
+        <li v-for="row in dailyRows" :key="row.key" class="flex min-w-0 items-start gap-2">
+          <span class="mt-0.5 size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" aria-hidden="true" />
+          <div class="min-w-0 text-[11px] leading-snug">
+            <p class="font-bold text-slate-800">{{ row.label }}</p>
+            <p class="text-slate-600">{{ row.range }}</p>
+            <p class="mt-0.5 tabular-nums text-slate-600"><strong class="text-slate-800">{{ formatRainfallInt(row.days) }} hari</strong> · {{ formatRainfallNumber(row.percentage, 1) }}%</p>
           </div>
-
-          <div class="rounded-xl border border-emerald-200/70 bg-emerald-50/60 px-3 py-2 text-[11px] text-emerald-900">
-            <span class="font-bold">Interpretasi:</span>
-            Tipe <strong>{{ climateMonthly.climateType }}</strong> ({{ climateMonthly.climateLabel }}) dari
-            <strong>{{ formatRainfallInt(climateMonthly.totalObservedMonths) }}</strong> bulan observasi aktif.
-          </div>
-        </div>
-
-        <!-- Daily BMKG Compact 2-Column Legend -->
-        <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div
-            v-for="row in dailyRows"
-            :key="row.category"
-            class="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: row.color }" aria-hidden="true" />
-                <span class="truncate text-[11.5px] font-bold text-slate-800">{{ row.label }}</span>
-              </div>
-              <p class="mt-0.5 pl-4 text-[10.5px] tabular-nums text-slate-500">
-                {{ formatRainfallNumber(row.percentage, 1) }}% dari hari valid
-              </p>
-            </div>
-            <span class="shrink-0 text-xs font-extrabold tabular-nums text-slate-900">
-              {{ formatRainfallInt(row.days) }} hr
-            </span>
-          </div>
-        </div>
-      </div>
+        </li>
+      </ul>
     </div>
   </DashboardReusableChartCard>
 </template>

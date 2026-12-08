@@ -37,6 +37,7 @@ export const DEFAULT_LEAD_MEASURE_SHEET_RANGES: LeadMeasureGoogleSheetRangeConfi
   { sheetName: 'EvaProKebun Sep26  ', range: 'A1:BP562' },
   { sheetName: 'EvaProKebun Okt26  ', range: 'A1:BQ562' },
   { sheetName: 'EvaProKebun Nov26  ', range: 'A1:BR562' },
+  { sheetName: 'EvaProKebun Des26  ', range: 'A1:BS562' },
 ]
 
 export const DEFAULT_LEAD_MEASURE_MASTER_SHEET_RANGES: LeadMeasureGoogleSheetRangeConfig[] = [
@@ -51,6 +52,7 @@ export const DEFAULT_LEAD_MEASURE_MASTER_SHEET_RANGES: LeadMeasureGoogleSheetRan
   { sheetName: 'Master Prod Sep26 ', range: 'A1:AV232' },
   { sheetName: 'Master Prod Okt26 ', range: 'A1:AY232' },
   { sheetName: 'Master Prod Nov26 ', range: 'A1:AY232' },
+  { sheetName: 'Master Prod Des26 ', range: 'A1:AY232' },
 ]
 
 function requiredValue(value: unknown): string {
@@ -74,8 +76,9 @@ function isValidSheetName(value: string): boolean {
 }
 
 function isValidA1Range(value: string): boolean {
-  const cell = '[A-Za-z]{1,3}[1-9][0-9]*'
-  return new RegExp(`^${cell}(?::${cell})?$`).test(value)
+  const startCell = '[A-Za-z]{1,3}[1-9][0-9]*'
+  const endRef = '[A-Za-z]{1,3}(?:[1-9][0-9]*)?'
+  return new RegExp(`^${startCell}(?::${endRef})?$`).test(value)
 }
 
 function isTableRange(value: string): boolean {

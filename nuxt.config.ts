@@ -1,4 +1,6 @@
 ﻿// https://nuxt.com/docs/api/configuration/nuxt-config
+const runtimeEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
@@ -27,8 +29,10 @@ export default defineNuxtConfig({
       rainfall2025SheetsJson: '',
       rainfall2026SpreadsheetId: '',
       rainfall2026SheetsJson: '',
-      rainfallHistSpreadsheetId: '',
-      rainfallHistSheetsJson: '',
+      // The established environment names omit the camel-case separator,
+      // so provide their server-side defaults explicitly for Nuxt runtime config.
+      rainfallHistSpreadsheetId: runtimeEnv.NUXT_GOOGLE_SHEETS_RAINFALLHIST_SPREADSHEET_ID || '',
+      rainfallHistSheetsJson: runtimeEnv.NUXT_GOOGLE_SHEETS_RAINFALLHIST_SHEETS_JSON || '',
     },
   },
 
@@ -37,6 +41,10 @@ export default defineNuxtConfig({
       leadMeasureNotes: {
         driver: 'fs',
         base: './.data/lead-measure-notes',
+      },
+      dataSourceDirectory: {
+        driver: 'fs',
+        base: './.data/data-source-directory',
       },
     },
   },

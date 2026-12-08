@@ -273,7 +273,7 @@ const columns: Array<{
           <!-- Left: Search, Afdeling, Commodity -->
           <div class="flex flex-1 flex-wrap items-center gap-2">
             <!-- Search Input -->
-            <div class="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <div class="relative min-w-0 flex-1 sm:min-w-[200px] sm:max-w-xs">
               <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400" aria-hidden="true">
                 <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
@@ -354,7 +354,7 @@ const columns: Array<{
         <div class="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200/70">
           <span class="text-xs font-medium text-slate-500">Filter Tambahan:</span>
           <!-- Filter Tahun Tanam -->
-          <div class="min-w-[150px]">
+          <div class="w-full min-w-0 sm:w-auto sm:min-w-[150px]">
             <select
               v-model="selectedPlantingYear"
               aria-label="Filter tahun tanam"
@@ -368,7 +368,7 @@ const columns: Array<{
           </div>
 
           <!-- Filter Status Achievement (Sejajar dengan Tahun Tanam di bawah) -->
-          <div class="min-w-[165px]">
+          <div class="w-full min-w-0 sm:w-auto sm:min-w-[165px]">
             <select
               v-model="selectedAchievementStatus"
               aria-label="Filter status target"
@@ -381,7 +381,7 @@ const columns: Array<{
           </div>
 
                       <!-- Filter Afdeling -->
-            <div class="min-w-[140px]">
+            <div class="w-full min-w-0 sm:w-auto sm:min-w-[140px]">
               <select
                 v-model="selectedAfdeling"
                 aria-label="Filter afdeling"
@@ -395,7 +395,7 @@ const columns: Array<{
             </div>
 
             <!-- Filter Komoditas -->
-            <div class="min-w-[130px]">
+            <div class="w-full min-w-0 sm:w-auto sm:min-w-[130px]">
               <select
                 v-model="selectedCommodity"
                 aria-label="Filter komoditas"

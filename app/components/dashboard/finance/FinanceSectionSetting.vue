@@ -5,7 +5,7 @@ import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
 import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
 import { formatNumberCompact, formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
 import { financeRangeLabel } from '~/utils/financeRangeLabel'
-import { hasProfitabilityObservation } from '~/utils/financeProfitabilityVisual'
+import { hasProfitabilityObservation, selectProfitabilityMatrixRows } from '~/utils/financeProfitabilityVisual'
 import {
   ChartIncreaseIcon,
   ChartLineData02Icon,
@@ -52,7 +52,7 @@ function profitLossCoverageNarrative(data: FinanceProfitLossData) {
   const matrixWarnings = warnings.filter((text) => /^(Matriks |Identitas diagnosis|REAL SD memuat alokasi)/.test(text))
   const regionalWarnings = warnings.filter((text) => /^(?:netSales|hpp|grossProfit|operatingProfit)(?::| RKAP Juli:)/.test(text))
   const otherWarnings = warnings.filter((text) => !matrixWarnings.includes(text) && !regionalWarnings.includes(text))
-  const estateRows = data.profitabilityMatrix.filter((row) => row.kind === 'estate')
+  const estateRows = selectProfitabilityMatrixRows(data.profitabilityMatrix, data.effectivePeriod)
   const dormant = estateRows.filter((row) => !hasProfitabilityObservation(row))
   const dormantNames = dormant.map((row) => `${row.estateName} · ${row.commodityName}`).join(', ')
   const dormantText = dormant.length
@@ -98,41 +98,92 @@ function kpiVisual(label: keyof typeof FINANCE_KPI_VISUALS) {
   return FINANCE_KPI_VISUALS[label]
 }
 
+function resolveSummaryEvaKpi(
+  data: FinanceSummaryData,
+  meta: FinancePeriodMeta | undefined,
+  kind: 'netSales' | 'operatingProfit',
+) {
+  const requestedMonth = meta?.month ?? 12
+  const year = meta?.year ?? data.profitLoss?.effectivePeriod?.year ?? 2026
+  const direct = kind === 'netSales' ? data.kpi.netSales : data.kpi.operatingProfit
+
+  // For cut-off July..December (months 7..12) or whenever direct REAL is unavailable,
+  // align 1-to-1 with the Profit & Loss KPI (YTD Juli) so values never diverge.
+  if (requestedMonth >= 7 || direct.real === null) {
+    const pnlId = kind === 'netSales' ? 'net-sales' : 'operating-profit'
+    const julyMetric = data.profitLoss?.comparison?.find((row) => row.id === pnlId)?.metric ?? null
+    const julyRow = data.profitLoss?.monthly?.find((row) => row.month === 7)
+    const coverage = julyRow?.leadCoverage?.[kind]
+    const partialReal = julyMetric?.real == null ? coverage?.partialAmount ?? null : null
+    const realIncomplete = !!coverage && coverage.observed < coverage.expected
+    const effectiveReal = julyMetric?.real ?? partialReal
+
+    if (effectiveReal !== null) {
+      return {
+        metric: {
+          real: effectiveReal,
+          rkap: julyMetric?.rkap ?? null,
+          variance: julyMetric?.variance ?? null,
+          achievementPercent: julyMetric?.achievementPercent ?? null,
+          status: julyMetric?.status ?? ('partial' as const),
+        },
+        isPartial: realIncomplete || (julyMetric?.real == null && partialReal != null),
+        fallbackMonthLabel: requestedMonth > 7 ? `YTD Juli ${year}` : null,
+      }
+    }
+  }
+
+  return { metric: direct, isPartial: false, fallbackMonthLabel: null as string | null }
+}
+
 function summaryKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): MetricCardItem[] {
-  const netSales = data.kpi.netSales.real !== null
-    ? { label: 'Penjualan Bersih' as const, metric: data.kpi.netSales, format: 'currency' as const }
-    : meta?.periodBasis === 'cumulative' && data.profitComposition.status === 'complete' && data.profitComposition.totalReal !== null
-      ? { label: 'Laba Kotor' as const, metric: { real: data.profitComposition.totalReal, rkap: null, variance: null,
-          achievementPercent: null, status: 'complete' as const }, format: 'currency' as const,
-          note: 'Alternatif dari EVA; Penjualan Bersih belum tersedia' }
-      : data.kpi.profitBeforeTax.real !== null
-        ? { label: 'Laba Sebelum Pajak' as const, metric: data.kpi.profitBeforeTax, format: 'currency' as const,
-            note: 'Alternatif; Penjualan Bersih belum tersedia' }
-        : { label: 'Penjualan Bersih' as const, metric: data.kpi.netSales, format: 'currency' as const }
+  const resolvedNetSales = resolveSummaryEvaKpi(data, meta, 'netSales')
+  const resolvedOperatingProfit = resolveSummaryEvaKpi(data, meta, 'operatingProfit')
+
   const items = [
-    netSales,
-    { label: 'Laba Sebelum Pajak' as const, metric: data.kpi.profitBeforeTax, format: 'currency' as const },
-    { label: 'Total Cash Cost' as const, metric: data.kpi.cashCostTotal, format: 'currency' as const },
-    { label: 'Cash Cost per Kg' as const, metric: data.kpi.cashCostPerKg, format: 'currency' as const, unit: '/kg' },
+    {
+      label: 'Penjualan Bersih' as const,
+      metric: resolvedNetSales.metric,
+      format: 'currency' as const,
+      isPartial: resolvedNetSales.isPartial,
+      fallbackMonthLabel: resolvedNetSales.fallbackMonthLabel,
+    },
+    {
+      label: 'Laba Operasional' as const,
+      metric: resolvedOperatingProfit.metric,
+      format: 'currency' as const,
+      isPartial: resolvedOperatingProfit.isPartial,
+      fallbackMonthLabel: resolvedOperatingProfit.fallbackMonthLabel,
+    },
+    { label: 'Total Cash Cost' as const, metric: data.kpi.cashCostTotal, format: 'currency' as const, isPartial: false, fallbackMonthLabel: null },
+    { label: 'Cash Cost per Kg' as const, metric: data.kpi.cashCostPerKg, format: 'currency' as const, unit: '/kg', isPartial: false, fallbackMonthLabel: null },
   ]
-  return items.map((item, index) => {
+  return items.map((item) => {
     const metric = item.metric
     const visual = kpiVisual(item.label)
-    const isPbt = index === 1
-    const value = metric.real == null ? isPbt ? 'Tidak tersedia' : '—' : item.format === 'currency' ? formatRupiahCompact(metric.real) : formatNumberCompact(metric.real)
+    const isEvaFallbackMetric = item.label === 'Penjualan Bersih' || item.label === 'Laba Operasional'
+    const formattedValue = metric.real == null ? '—' : item.format === 'currency' ? formatRupiahCompact(metric.real) : formatNumberCompact(metric.real)
+    const value = metric.real != null && item.isPartial ? `${formattedValue} (parsial)` : formattedValue
     const variance = metric.variance == null ? null : `${metric.variance > 0 ? '+' : ''}${formatRupiahCompact(metric.variance)}`
-    const context = isPbt
-      ? metric.real == null ? 'REAL belum tersedia untuk filter ini' : metric.rkap == null ? 'RKAP belum tersedia' : `Selisih vs RKAP: ${variance}`
-      : 'note' in item && item.note ? item.note : metric.real == null ? 'Realisasi belum tersedia untuk filter ini' : metric.rkap == null ? 'Perbandingan RKAP belum tersedia' : metric.variance != null ? `Selisih vs RKAP: ${formatRupiahCompact(metric.variance)}` : 'Realisasi pada konteks filter'
-    const tooltip = isPbt ? [
-      'Laba Sebelum Pajak',
-      `Periode: ${financeRangeLabel(meta)}`,
-      `Basis: ${meta?.analysisRange ? meta.analysisRange.startMonth === 1 ? 'YTD' : 'Rentang bulanan' : meta?.periodBasis === 'monthly' ? 'Bulanan' : 'YTD'}`,
-      `REAL: ${formatRupiahFull(metric.real)}`,
+    const varianceText = variance != null ? `Selisih vs RKAP: ${variance}` : 'REAL/RKAP belum sebanding'
+    const context = item.fallbackMonthLabel
+      ? `Cut-off terbaru: ${item.fallbackMonthLabel} · ${varianceText}`
+      : metric.real == null
+        ? 'Realisasi belum tersedia untuk filter ini'
+        : metric.rkap == null
+          ? 'Perbandingan RKAP belum tersedia'
+          : variance != null
+            ? varianceText
+            : 'Realisasi pada konteks filter'
+    const tooltip = isEvaFallbackMetric ? [
+      item.label,
+      item.fallbackMonthLabel
+        ? `Periode tampil: ${item.fallbackMonthLabel} (cut-off ${financeRangeLabel(meta)} belum tersedia)`
+        : `Periode: ${financeRangeLabel(meta)}`,
+      `REAL: ${formatRupiahFull(metric.real)}${item.isPartial ? ' (parsial)' : ''}`,
       `RKAP: ${formatRupiahFull(metric.rkap)}`,
       `Selisih: ${variance == null ? '—' : `${metric.variance! > 0 ? '+' : ''}${formatRupiahFull(metric.variance)}`}`,
-      'Sumber: EVA',
-      ...(metric.real == null || metric.rkap == null ? ['Cakupan REAL/RKAP belum lengkap untuk perbandingan.'] : []),
+      'Sumber: EVA (sama dengan Profit & Loss)',
     ].join('\n') : undefined
     return { id: item.label, label: item.label, value, unit: 'unit' in item ? item.unit : undefined, icon: visual.icon, accent: visual.accent, iconColor: visual.iconColor, iconStrokeWidth: 2, context, tooltip }
   })

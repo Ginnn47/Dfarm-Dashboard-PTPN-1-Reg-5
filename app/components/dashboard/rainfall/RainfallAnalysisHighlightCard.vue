@@ -1,67 +1,31 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { EChartsOption } from 'echarts'
 import VChart from 'vue-echarts'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
 import type {
-  RainfallBmkgCategory,
-  RainfallDailyMonthBucket,
   RainfallDashboardPayload,
-  RainfallEstateSummary,
   RainfallMonthlyPoint,
 } from '../../../../shared/api/rainfall'
 import {
-  buildTopExtremeHighlights,
   formatRainfallNumber,
   getPolarVolumeTier,
   POLAR_VOLUME_TIERS,
+  RAINFALL_MONTH_FULL,
   RAINFALL_MONTH_SHORT,
+  type RainfallMonthlyPeak,
 } from '~/utils/rainfallPresentation'
 
 const props = defineProps<{
   highlights: RainfallDashboardPayload['highlights']
   polarSeries: RainfallMonthlyPoint[]
-  estateSummaries: RainfallEstateSummary[]
-  dailyBuckets: Record<string, RainfallDailyMonthBucket>
+  monthlyPeaks: RainfallMonthlyPeak[]
   selectedEstate: string
-  selectedYear: 'ALL' | number
-  bulanAwal: number
-  bulanAkhir: number
   scopeBadge: string
 }>()
 
-const topExtremes = computed(() =>
-  buildTopExtremeHighlights({
-    estateSummaries: props.estateSummaries,
-    dailyBuckets: props.dailyBuckets,
-    selectedEstate: props.selectedEstate,
-    selectedYear: props.selectedYear,
-    bulanAwal: props.bulanAwal,
-    bulanAkhir: props.bulanAkhir,
-    limit: 5,
-  }),
-)
-
-const leaderboardTitle = computed(() =>
-  topExtremes.value.mode === 'single-estate'
-    ? `Top 5 Hari Tertinggi (${topExtremes.value.estateName})`
-    : 'Top 5 Puncak Ekstrem (Per Kebun)',
-)
-
-function extremePillClass(category: RainfallBmkgCategory | null): string {
-  switch (category) {
-    case 'ekstrem':
-      return 'border-rose-300/40 bg-rose-500/25 text-rose-100'
-    case 'sangat_lebat':
-      return 'border-indigo-300/40 bg-indigo-400/25 text-indigo-100'
-    case 'lebat':
-      return 'border-sky-300/40 bg-sky-400/25 text-sky-100'
-    case 'sedang':
-      return 'border-amber-300/40 bg-amber-400/20 text-amber-100'
-    default:
-      return 'border-emerald-300/35 bg-emerald-400/20 text-emerald-100'
-  }
-}
+const isRegional = computed(() => props.selectedEstate === 'ALL')
 
 const hasPolarData = computed(() => props.polarSeries.some((p) => p.rainfallMm > 0))
 
@@ -102,8 +66,9 @@ const polarChartOption = computed(() => {
       padding: [10, 14],
       extraCssText: 'z-index: 9999; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.20);',
       textStyle: { color: '#0f172a', fontSize: 12 },
-      formatter: (params: any) => {
-        const pt = ordered[params.dataIndex]
+      formatter: (params) => {
+        const item = Array.isArray(params) ? params[0] : params
+        const pt = ordered[item?.dataIndex ?? -1]
         if (!pt) return ''
         const tier = getPolarVolumeTier(pt.rainfallMm)
         return `
@@ -179,8 +144,8 @@ const polarChartOption = computed(() => {
               fill: '#fde68a',
               fontSize: 11.5,
               fontWeight: 800,
-              textAlign: 'center',
-              textVerticalAlign: 'middle',
+              align: 'center',
+              verticalAlign: 'middle',
             },
           },
         ],
@@ -228,7 +193,7 @@ const polarChartOption = computed(() => {
               value: [Number(labelRadius.toFixed(1)), idx],
               label: {
                 show: true,
-                position: 'inside',
+                position: 'inside' as const,
                 formatter: formatted,
                 color: isTallPetal ? (isBrightPetal ? '#052e16' : '#ffffff') : '#ffffff',
                 fontSize: 11,
@@ -242,10 +207,10 @@ const polarChartOption = computed(() => {
               },
             }
           })
-          .filter(Boolean),
+          .filter((point) => point !== null),
       },
     ],
-  }
+  } satisfies EChartsOption
 })
 </script>
 
@@ -295,52 +260,42 @@ const polarChartOption = computed(() => {
         </div>
       </div>
 
-      <!-- 2. Full-Width Leaderboard — Top 5 Puncak Cuaca Ekstrem -->
+      <!-- Peringkat puncak curah hujan bulanan -->
       <div class="rounded-xl border border-white/15 bg-emerald-950/45 p-3 backdrop-blur-2xs">
         <div class="mb-2 flex items-center justify-between gap-2">
-          <p class="truncate text-[10.5px] font-extrabold uppercase tracking-wider text-rose-200">
-            {{ leaderboardTitle }}
+          <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-rose-200">
+            {{ isRegional ? 'Top 5 Puncak Bulanan per Kebun' : 'Top 5 Bulan Tertinggi' }}
           </p>
           <span class="shrink-0 text-[10px] font-semibold text-emerald-100/70">
-            mm/hari
+            mm
           </span>
         </div>
 
-        <ol v-if="topExtremes.items.length > 0" class="space-y-1.5">
+        <ol v-if="monthlyPeaks.length > 0" class="space-y-1.5">
           <li
-            v-for="item in topExtremes.items"
-            :key="`${item.rank}-${item.estateCode}-${item.dateIso || 'na'}`"
+            v-for="(item, index) in monthlyPeaks"
+            :key="`${item.estateCode}-${item.year}-${item.month}`"
             class="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-emerald-950/40 px-2.5 py-1.5"
           >
             <div class="flex min-w-0 items-center gap-2">
               <span
                 class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold tabular-nums"
                 :class="
-                  item.rank === 1
+                  index === 0
                     ? 'bg-rose-500/35 text-rose-100 ring-1 ring-rose-300/40'
                     : 'bg-white/10 text-emerald-100/90'
                 "
               >
-                #{{ item.rank }}
+                #{{ index + 1 }}
               </span>
               <div class="min-w-0 leading-tight">
-                <p
-                  v-if="topExtremes.mode === 'regional'"
-                  class="truncate text-[11.5px] font-bold text-white"
-                >
+                <p v-if="isRegional" class="truncate text-[11.5px] font-bold text-white">
                   {{ item.estateName }}
                 </p>
                 <p
-                  v-else
-                  class="truncate text-[11.5px] font-bold text-white"
+                  :class="isRegional ? 'text-[10px] font-medium text-emerald-100/75' : 'text-[11.5px] font-bold text-white'"
                 >
-                  {{ item.dateLabel }}
-                </p>
-                <p
-                  v-if="topExtremes.mode === 'regional'"
-                  class="text-[10px] font-medium text-emerald-100/75"
-                >
-                  {{ item.dateLabel }}
+                  {{ RAINFALL_MONTH_FULL[item.month - 1] }} {{ item.year }}
                 </p>
               </div>
             </div>
@@ -350,17 +305,11 @@ const polarChartOption = computed(() => {
                 {{ formatRainfallNumber(item.rainfallMm, 1) }}
                 <span class="text-[10px] font-semibold text-emerald-100/80">mm</span>
               </span>
-              <span
-                class="rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold leading-none whitespace-nowrap"
-                :class="extremePillClass(item.bmkgCategory)"
-              >
-                {{ item.bmkgShortLabel }}
-              </span>
             </div>
           </li>
         </ol>
         <p v-else class="py-2 text-center text-[11px] font-medium text-emerald-100/75">
-          Belum ada kejadian hujan tercatat pada cakupan filter aktif.
+          Belum ada catatan curah hujan bulanan pada filter aktif.
         </p>
       </div>
     </div>

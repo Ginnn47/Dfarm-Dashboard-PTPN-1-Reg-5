@@ -34,7 +34,7 @@ const resolvedIcon = computed(() => {
 
 <template>
   <div class="flex h-full min-w-0 flex-col border bg-white shadow-sm transition-shadow duration-200 hover:shadow-md" :class="headerVariant === 'prominent' ? 'rounded-2xl border-slate-200/90' : 'rounded-xl border-slate-200'">
-    <div class="flex flex-wrap items-start justify-between gap-3 px-5" :class="headerVariant === 'prominent' ? 'pt-5 pb-3' : 'min-h-[72px] border-b border-slate-100 py-4'">
+    <div class="flex flex-wrap items-start justify-between gap-3 px-4 sm:px-5" :class="headerVariant === 'prominent' ? 'pt-5 pb-3' : 'min-h-[72px] border-b border-slate-100 py-4'">
       <div class="flex min-w-0 items-start" :class="headerVariant === 'prominent' ? 'gap-3' : 'gap-3.5'">
         <!-- Minimalist 32px Bold Icon (No BG container) -->
         <div v-if="resolvedIcon" class="shrink-0 flex items-center justify-center pt-0.5">
@@ -50,17 +50,17 @@ const resolvedIcon = computed(() => {
             }"
           />
         </div>
-        <div>
+        <div class="min-w-0 break-words">
           <h3 :class="headerVariant === 'prominent' ? 'text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-snug' : 'text-sm font-semibold text-slate-800'">{{ title }}</h3>
           <p v-if="description" class="mt-0.5 text-xs text-slate-500">{{ description }}</p>
         </div>
       </div>
-      <div class="shrink-0">
+      <div class="max-w-full min-w-0">
         <slot name="actions" />
       </div>
     </div>
 
-    <div class="min-w-0 flex-1" :class="headerVariant === 'prominent' ? 'px-5 pb-5 pt-2' : 'p-5'">
+    <div class="min-w-0 flex-1" :class="headerVariant === 'prominent' ? 'px-4 pb-4 pt-2 sm:px-5 sm:pb-5' : 'p-4 sm:p-5'">
       <SharedVisualizationState
         :state="state || 'populated'"
         :empty-title="emptyTitle"
