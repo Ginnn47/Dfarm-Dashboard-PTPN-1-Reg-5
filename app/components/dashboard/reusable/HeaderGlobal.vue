@@ -50,10 +50,10 @@ const latestUpdate = computed(() => {
 </script>
 
 <template>
-  <header class="rounded-[28px] p-1.5 sm:p-2" :class="theme.surface">
-    <div class="grid min-w-0 gap-4 rounded-[23px] border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-7">
+  <header data-presentation-header class="rounded-[28px] p-1.5 sm:p-2" :class="theme.surface">
+    <div data-presentation-header-inner class="grid min-w-0 gap-4 rounded-[23px] border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-7">
       <div class="min-w-0">
-        <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-500 sm:text-13px">
+        <nav data-presentation-hide aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-500 sm:text-13px">
           <template v-for="(crumb, index) in breadcrumbs" :key="`${index}-${crumb.label}`">
             <span v-if="index" class="px-1 text-slate-300" aria-hidden="true">/</span>
             <NuxtLink v-if="crumb.to" :to="crumb.to" class="inline-flex items-center gap-2 transition-colors focus-visible:rounded focus-visible:outline-2" :class="theme.accent">
@@ -63,11 +63,11 @@ const latestUpdate = computed(() => {
             <span v-else :class="theme.accent">{{ crumb.label }}</span>
           </template>
         </nav>
-        <h1 class="mt-3 text-xl font-extrabold tracking-tight text-slate-950 sm:text-[35px] sm:leading-tight">{{ title }}</h1>
+        <h1 data-presentation-header-title class="mt-3 text-xl font-extrabold tracking-tight text-slate-950 sm:text-[35px] sm:leading-tight">{{ title }}</h1>
       </div>
 
-      <div class="flex min-w-0 flex-col items-start gap-2 lg:items-end">
-        <div class="flex flex-wrap items-center gap-2">
+      <div data-presentation-header-meta class="flex min-w-0 flex-col items-start gap-2 lg:items-end">
+        <div data-presentation-hide class="flex flex-wrap items-center gap-2">
           <slot name="actions" />
           <NuxtLink :to="sourceLink" class="inline-flex min-h-9 items-center justify-center gap-2 rounded-full border bg-white px-3.5 py-1.5 text-[12px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2" :class="theme.outline">
             <HugeiconsIcon :icon="ArrowUpRight01Icon" :size="14" :stroke-width="iconStrokeWidth" aria-hidden="true" />

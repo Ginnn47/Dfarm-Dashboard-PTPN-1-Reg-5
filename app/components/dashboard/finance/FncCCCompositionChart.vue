@@ -11,6 +11,12 @@ import { COMPOSITION_MODES, compositionCoverage, compositionRows, compositionSta
 
 const props = defineProps<{ data: FinanceCashCostData; year: number; basis: 'monthly' | 'cumulative'; analysisLabel?: string }>()
 const mode = ref<CompositionMode>('cash-cost')
+
+function setPresentationMode(modeIndex: number) {
+  mode.value = COMPOSITION_MODES[modeIndex]?.id ?? 'cash-cost'
+}
+
+defineExpose({ setPresentationMode })
 const selectedMonth = ref<number | null>(null)
 const hoveredMonth = ref<number | null>(null)
 const hoveredComponent = ref<string | null>(null)

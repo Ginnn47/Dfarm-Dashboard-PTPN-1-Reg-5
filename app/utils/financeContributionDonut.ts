@@ -176,13 +176,13 @@ interface RawCommodity {
 /** Presentation-only composition: financial amounts come unchanged from the API. */
 export function buildContributionModel(
   mode: ContributionMode,
-  summary: FinanceSummaryData,
+  summary: Pick<FinanceSummaryData, 'profitComposition'> | null,
   cost: FinanceCashCostData | null | undefined,
   filter: FinanceCommodity | 'all' = 'all',
   periodAvailable = true,
   colorRegistry?: ContributionColorRegistry,
 ): ContributionModel {
-  const profit = summary.profitComposition
+  const profit = summary?.profitComposition
   const raw: RawCommodity[] = mode === 'profit'
     ? (profit?.commodities ?? []).filter((item) => filter === 'all' || item.commodity === filter).map((item) => ({
       id: item.commodity, name: item.commodityName, real: item.real, rkap: item.rkap,

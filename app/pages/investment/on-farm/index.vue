@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
+import { usePresentationMode } from '~/composables/usePresentationMode'
+import type { OnFarmRangePreset } from '~/data/onfarm/types'
 import {
   Plant03Icon,
   SoilMoistureFieldIcon,
@@ -246,6 +248,107 @@ function clearProjectFilter() {
   selectedProject.value = null
 }
 const pageContainer = ref<HTMLElement | null>(null)
+const commodityCardRef = ref<InstanceType<typeof OnFarmCommodityAnalyticsCard> | null>(null)
+const activitySectionRef = ref<InstanceType<typeof OnFarmActivitySection> | null>(null)
+const highlightedLedgerRow = ref<number | null>(null)
+
+const {
+  isActive: isPresentationActive,
+  activeSceneAnchorId,
+  isFilterPanelOpen,
+  registerPageBridge,
+} = usePresentationMode()
+
+let unregisterPresentationBridge: (() => void) | null = null
+
+watch(activeSceneAnchorId, (anchor, previous) => {
+  if (anchor === 'onfarm-s2-ledger') isGlobalLedgerOpen.value = true
+  else if (previous === 'onfarm-s2-ledger') isGlobalLedgerOpen.value = false
+})
+
+watch(isFilterPanelOpen, async (open) => {
+  if (!open || !isPresentationActive.value) return
+  await nextTick()
+  const filterHost = document.querySelector<HTMLElement>('[data-presentation-filter-host]')
+  filterHost?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+})
+
+onMounted(() => {
+  unregisterPresentationBridge = registerPageBridge('on-farm', {
+    getStatus: () => {
+      if (awaitingMount.value || store.isLoadingRemote.value) return 'loading'
+      if (onFarmActiveSourceId.value === 'google-sheets' && store.isRemoteError.value) return 'error'
+      if (!store.isLoaded.value) return 'empty'
+      return 'ready'
+    },
+    getErrorMessage: () => store.remoteErrorMessage.value,
+    setSection: async (sectionId) => {
+      activeSection.value = sectionId === '2' ? '2' : '1'
+      await nextTick()
+    },
+    setViewMode: async (sceneId, modeIndex) => {
+      if (sceneId === 'O6') {
+        commodityCardRef.value?.setPresentationDimension(modeIndex)
+        await nextTick()
+      } else if (sceneId === 'O7') {
+        activitySectionRef.value?.setPresentationTab(modeIndex)
+        await nextTick()
+      }
+    },
+    runShowcase: async (sceneId, rowIndex) => {
+      if (sceneId === 'O6') {
+        commodityCardRef.value?.setPresentationRow(rowIndex)
+        await nextTick()
+        return
+      }
+      if (sceneId === 'O7') {
+        activitySectionRef.value?.setPresentationProjectRow(rowIndex)
+        await nextTick()
+        return
+      }
+      if (sceneId === 'O8') {
+        if (rowIndex === null) {
+          highlightedLedgerRow.value = null
+        } else {
+          isGlobalLedgerOpen.value = true
+          highlightedLedgerRow.value = rowIndex
+          await nextTick()
+        }
+      }
+    },
+    applyFilterPreset: (preset) => {
+      if (preset.period && preset.period !== 'AUTO') {
+        const monthNum = Number(preset.period)
+        if (Number.isInteger(monthNum) && monthNum >= 1 && monthNum <= 12) {
+          setCutoffPeriod(monthNum, true)
+        }
+      }
+      if (preset.rangePreset && preset.rangePreset !== 'ytd') {
+        draftAnalysisRangePreset.value = preset.rangePreset as OnFarmRangePreset
+        applyAnalysisRange()
+      }
+      if (preset.commodity && preset.commodity !== 'ALL') {
+        selectedCommodity.value = preset.commodity
+      }
+    },
+    resetFilterState: () => {
+      resetFilters()
+    },
+    retryLoad: () => retryOnFarmRemote(),
+    getActiveFilterSummary: () => {
+      if (!hasOnFarmFilters.value) return null
+      return onFarmFilterChips.value
+        .filter((chip) => chip.id !== 'range')
+        .map((chip) => chip.value)
+        .join(' · ') || analysisRangeLabel.value
+    },
+  })
+})
+
+onBeforeUnmount(() => {
+  unregisterPresentationBridge?.()
+  unregisterPresentationBridge = null
+})
 
 useDashboardEntranceAnimation(pageContainer, {
   isReady: computed(() => !store.isLoadingRemote.value),
@@ -324,38 +427,39 @@ useDashboardEntranceAnimation(pageContainer, {
     <template v-else>
 
 
-      <!-- Global Filter Bar (Preserved Across All Sections) -->
-      <FilterGlobal data-animate-section :fields="onFarmFilterFields" :chips="onFarmFilterChips" :show-reset="hasOnFarmFilters"
-        :status-text="`Cut-off: s/d Bln ${selectedPeriod} · ${isManualCutoff ? 'Manual Override' : 'Auto Real-Time'}`"
-        :status-tone="isManualCutoff ? 'warning' : 'default'" tone="sky" aria-label="Filter Parameter Analisis"
-        @change="changeOnFarmFilter" @range-change="changeOnFarmRange" @remove-chip="removeOnFarmChip" @reset="resetFilters">
-        <template v-if="isManualCutoff" #actions>
-          <button type="button" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100" @click="setCutoffPeriod(detectedPeriod, false)">↺ Auto (Bln {{ detectedPeriod }})</button>
-        </template>
-      </FilterGlobal>
+      <!-- Global Filter Bar (Hidden automatically during TV Mode unless Filter trigger is opened) -->
+      <div
+        v-show="!isPresentationActive || isFilterPanelOpen"
+        data-presentation-ui
+        data-presentation-filter-host
+      >
+        <FilterGlobal data-animate-section :fields="onFarmFilterFields" :chips="onFarmFilterChips" :show-reset="hasOnFarmFilters"
+          :status-text="`Cut-off: s/d Bln ${selectedPeriod} · ${isManualCutoff ? 'Manual Override' : 'Auto Real-Time'}`"
+          :status-tone="isManualCutoff ? 'warning' : 'default'" tone="sky" aria-label="Filter Parameter Analisis"
+          @change="changeOnFarmFilter" @range-change="changeOnFarmRange" @remove-chip="removeOnFarmChip" @reset="resetFilters">
+          <template v-if="isManualCutoff" #actions>
+            <button type="button" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100" @click="setCutoffPeriod(detectedPeriod, false)">↺ Auto (Bln {{ detectedPeriod }})</button>
+          </template>
+        </FilterGlobal>
+      </div>
 
       <!-- Two-Section Navigation Switcher -->
-      <OnFarmLayerNavigation
-        data-animate-section
-        v-model="activeSection"
-        :transaction-count="filteredTransactionsRange.length"
-        :project-count="projectWbsSummary.length"
-      />
+      <div data-presentation-hide>
+        <OnFarmLayerNavigation
+          data-animate-section
+          v-model="activeSection"
+          :transaction-count="filteredTransactionsRange.length"
+          :project-count="projectWbsSummary.length"
+        />
+      </div>
 
       <!-- ========================================================== -->
       <!-- SECTION 1: RINGKASAN EKSEKUTIF                             -->
       <!-- ========================================================== -->
       <div v-show="activeSection === '1'" class="space-y-6">
-        <div>
-          <p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Section 1 · Ringkasan Eksekutif</p>
-          <h2 class="mt-1 text-xl font-bold text-slate-900">Kondisi Belanja Investasi</h2>
-          <p class="mt-0.5 text-xs text-slate-500">
-            Bagaimana kondisi belanja investasi saat ini? Ringkasan pagu RKAP, serapan riil SAP, dan akumulasi belanja berjalan tahun 2026.
-          </p>
-        </div>
-
         <div
           v-if="kpiSummary.transactionCount === 0"
+          data-presentation-hide
           class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
         >
           Tidak ada mutasi SAP yang cocok untuk rentang <strong>{{ analysisRangeLabel }}</strong> dan filter aktif. Ini berbeda dari data belum tersedia: data SAP saat ini tersedia hingga Bulan {{ selectedPeriod }}.
@@ -364,6 +468,7 @@ useDashboardEntranceAnimation(pageContainer, {
         <!-- Status Badge Banner Khusus Kebun RKAP Only atau Realisasi Rp 0 -->
         <div
           v-if="selectedEstate !== 'ALL' && (selectedEstateStatus === 'rkap_only' || selectedEstateStatus === 'zero_netted')"
+          data-presentation-hide
           class="rounded-2xl border p-4 text-xs shadow-2xs flex items-start gap-3.5 transition-all"
           :class="selectedEstateStatus === 'rkap_only'
             ? 'border-amber-200 bg-amber-50/80 text-amber-950'
@@ -400,93 +505,116 @@ useDashboardEntranceAnimation(pageContainer, {
           </div>
         </div>
 
-        <!-- SECTION 1: Five KPI Metrics -->
-        <div data-animate-section>
-          <MetricCardGrid :items="onFarmKpiItems" aria-label="Ringkasan Indikator Kinerja Utama Belanja On-Farm" />
+        <!-- SCENE O1: Five KPI Metrics (Full-Stage KPI Overview) -->
+        <div data-presentation-scene="onfarm-s1-kpi" data-presentation-stage="kpi" class="space-y-4">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Section 1 · Ringkasan Eksekutif</p>
+            <h2 class="mt-1 text-xl font-bold text-slate-900">Kondisi Belanja Investasi</h2>
+            <p class="mt-0.5 text-xs text-slate-500">
+              Bagaimana kondisi belanja investasi saat ini? Ringkasan pagu RKAP, serapan riil SAP, dan akumulasi belanja berjalan tahun 2026.
+            </p>
+          </div>
+          <div data-animate-section>
+            <MetricCardGrid :items="onFarmKpiItems" aria-label="Ringkasan Indikator Kinerja Utama Belanja On-Farm" />
+          </div>
         </div>
 
-        <!-- SECTION 2: Primary Lead Visualization: Rekapitulasi RKAP vs SAP Bulanan (Full Width) -->
-        <OnFarmMonthlyLeadBarChart
-          data-animate-section
-          :monthly-trend="monthlyTrend"
-          :cut-off-period="selectedPeriod"
-          :analysis-range-label="analysisRangeLabel"
-        />
-
-        <!-- SECTION 3: Two-Column Row directly below Lead Chart (Kurva S & Serapan per Bulan) -->
-        <div data-animate-section class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <!-- Kiri: Kurva S Kumulatif -->
-          <OnFarmScurveChart
-            :monthly-trend="monthlyTrend"
-            :full-monthly-trend="fullMonthlyTrend"
-            :selected-month="selectedSpotlightMonth"
-            :cut-off-period="selectedPeriod"
-            :analysis-range-label="analysisRangeLabel"
-          />
-
-          <!-- Kanan: Serapan Anggaran per Bulan -->
-          <OnFarmMonthlyAbsorptionChart
+        <!-- SCENE O2: Primary Lead Visualization (1 Diagram Full-Stage) -->
+        <div data-presentation-scene="onfarm-s1-lead-bar" data-presentation-stage="chart">
+          <OnFarmMonthlyLeadBarChart
+            data-animate-section
             :monthly-trend="monthlyTrend"
             :cut-off-period="selectedPeriod"
             :analysis-range-label="analysisRangeLabel"
           />
         </div>
 
-        <!-- SECTION 4: Komparasi Realisasi SAP vs RKAP per Kebun (Barchart Biasa) -->
-        <OnFarmEstateBarChart
-          data-animate-section
-          :estate-data="estateBreakdown"
-          :analysis-range-label="analysisRangeLabel"
-        />
+        <!-- SCENE O3 & O4: Two-Column Row in Normal Mode -> Each Full-Width 1-Diagram in Presentation Mode -->
+        <div data-animate-section data-presentation-scene-group class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <!-- SCENE O3: Kurva S Kumulatif -->
+          <div data-presentation-scene="onfarm-s1-scurve" data-presentation-stage="chart" class="min-w-0">
+            <OnFarmScurveChart
+              :monthly-trend="monthlyTrend"
+              :full-monthly-trend="fullMonthlyTrend"
+              :selected-month="selectedSpotlightMonth"
+              :cut-off-period="selectedPeriod"
+              :analysis-range-label="analysisRangeLabel"
+            />
+          </div>
 
-        <!-- SECTION 5: Analisis Anggaran per Komoditas & Fase Tanam (Donut + Interactive Inline Drawer) -->
-        <OnFarmCommodityAnalyticsCard
-          data-animate-section
-          :commodity-data="commodityBreakdown"
-          :phase-data="phaseBreakdown"
-          :analysis-range-label="analysisRangeLabel"
-        />
+          <!-- SCENE O4: Serapan Anggaran per Bulan -->
+          <div data-presentation-scene="onfarm-s1-absorption" data-presentation-stage="chart" class="min-w-0">
+            <OnFarmMonthlyAbsorptionChart
+              :monthly-trend="monthlyTrend"
+              :cut-off-period="selectedPeriod"
+              :analysis-range-label="analysisRangeLabel"
+            />
+          </div>
+        </div>
+
+        <!-- SCENE O5: Komparasi Realisasi SAP vs RKAP per Kebun (1 Diagram Full-Stage) -->
+        <div data-presentation-scene="onfarm-s1-estate" data-presentation-stage="chart">
+          <OnFarmEstateBarChart
+            data-animate-section
+            :estate-data="estateBreakdown"
+            :analysis-range-label="analysisRangeLabel"
+          />
+        </div>
+
+        <!-- SCENE O6: Analisis Anggaran per Komoditas & Fase Tanam (Donut + Top-3 Inline Drawer) -->
+        <div data-presentation-scene="onfarm-s1-commodity" data-presentation-stage="detail">
+          <OnFarmCommodityAnalyticsCard
+            ref="commodityCardRef"
+            data-animate-section
+            :commodity-data="commodityBreakdown"
+            :phase-data="phaseBreakdown"
+            :analysis-range-label="analysisRangeLabel"
+          />
+        </div>
       </div>
 
       <!-- ========================================================== -->
       <!-- SECTION 2: EKSPLORASI PROYEK & AKTIVITAS                   -->
       <!-- ========================================================== -->
       <div v-show="activeSection === '2'" class="space-y-6">
-        <div class="flex flex-wrap items-center justify-between gap-4 pb-1 border-b border-slate-100">
-          <div>
-            <p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Section 2 · Eksplorasi Proyek & Aktivitas</p>
-            <h2 class="mt-1 text-xl font-bold text-slate-900">Detail Sumber Belanja & Struktur Proyek WBS</h2>
-            <p class="mt-0.5 text-xs text-slate-500">
-              Lihat aktivitas dan proyek yang membentuk realisasi belanja, lalu klik proyek untuk membuka ringkasan dan jurnal transaksi.
-            </p>
+        <div data-presentation-scene="onfarm-s2-projects" data-presentation-stage="detail" class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-1 border-b border-slate-100">
+            <div>
+              <p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Section 2 · Eksplorasi Proyek & Aktivitas</p>
+              <h2 class="mt-1 text-xl font-bold text-slate-900">Detail Sumber Belanja & Struktur Proyek WBS</h2>
+              <p class="mt-0.5 text-xs text-slate-500">
+                Lihat aktivitas dan proyek yang membentuk realisasi belanja, lalu klik proyek untuk membuka ringkasan dan jurnal transaksi.
+              </p>
+            </div>
+
+            <!-- Compact Reconciliation Status Badge -->
+            <OnFarmReconciliationBanner
+              :reconciliation="store.reconciliation.value"
+            />
           </div>
 
-          <!-- Compact Reconciliation Status Badge -->
-          <OnFarmReconciliationBanner
-            :reconciliation="store.reconciliation.value"
+
+          <!-- Penelusuran Aktivitas Lapangan & Proyek SAP (Inline Downward Drawer) -->
+          <OnFarmActivitySection
+            ref="activitySectionRef"
+            :activities="activityBreakdown"
+            :cost-elements="costElementBreakdown"
+            :selected-activity="selectedActivity"
+            :selected-project="selectedProject"
+            :project-summaries="projectWbsSummary"
+            :transactions="filteredTransactionsRange"
+            :budget-plans="store.budgetPlans.value"
+            :cut-off-period="selectedPeriod"
+            :analysis-range-start-period="analysisRangeStartMonth"
+            :analysis-range-end-period="analysisRangeEndMonth"
+            @select-activity="selectedActivity = $event"
+            @select-project="selectedProject = $event"
+            @view-transactions="handleViewTransactions"
           />
         </div>
 
-
-        <!-- Penelusuran Aktivitas Lapangan & Proyek SAP (Inline Downward Drawer) -->
-        <OnFarmActivitySection
-          :activities="activityBreakdown"
-          :cost-elements="costElementBreakdown"
-          :selected-activity="selectedActivity"
-          :selected-project="selectedProject"
-          :project-summaries="projectWbsSummary"
-          :transactions="filteredTransactionsRange"
-          :budget-plans="store.budgetPlans.value"
-          :cut-off-period="selectedPeriod"
-          :analysis-range-start-period="analysisRangeStartMonth"
-          :analysis-range-end-period="analysisRangeEndMonth"
-          @select-activity="selectedActivity = $event"
-          @select-project="selectedProject = $event"
-          @view-transactions="handleViewTransactions"
-        />
-
-        <!-- Jurnal Transaksi Penuh (Halaman Terpisah / Section 2 Ledger - Collapsed by default) -->
-        <div id="section2-transaction-ledger" class="pt-2 border-t border-slate-200/80">
+        <!-- SCENE O8: Jurnal Transaksi Penuh (Collapsed by default, auto-expanded + Top-3 highlight in TV Mode) -->
+        <div id="section2-transaction-ledger" data-presentation-scene="onfarm-s2-ledger" data-presentation-stage="detail" class="pt-2 border-t border-slate-200/80">
           <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
             <div>
               <h4 class="text-xs font-bold text-slate-900">
@@ -515,6 +643,7 @@ useDashboardEntranceAnimation(pageContainer, {
               :transactions="filteredTransactionsRange"
               :search-query="searchQuery"
               :selected-project="selectedProject"
+              :highlighted-row-index="highlightedLedgerRow"
               @update:search-query="searchQuery = $event"
               @clear-project-filter="clearProjectFilter"
             />

@@ -25,6 +25,7 @@ function splitCostItemsByContribution<T extends { real: number | null; code: str
 type GroupId = 'plant' | 'processing'
 type Focus = GroupId | null
 const focus = ref<Focus>(null)
+const selectedComponentCode = ref<string | null>(null)
 const chart = ref<InstanceType<typeof VChart> | null>(null)
 const chartArea = ref<HTMLElement | null>(null)
 const reducedMotion = ref(false)
@@ -304,6 +305,26 @@ function showComponentTooltip(code: string) {
 }
 function hideComponentTooltip() { chart.value?.chart?.dispatchAction({ type: 'hideTip' }) }
 
+const selectedComponent = computed(() => activeGroup.value.items.find(item => item.code === selectedComponentCode.value))
+
+function selectComponent(params: { data?: { code?: string } }) {
+  const code = params.data?.code
+  if (code) selectedComponentCode.value = selectedComponentCode.value === code ? null : code
+}
+
+function selectGroup(group: Focus) {
+  focus.value = group
+  selectedComponentCode.value = null
+}
+
+function setPresentationDetail(index: number | null) {
+  const availableGroups = groups.value.filter(group => valid(group.subtotal?.real))
+  selectGroup(index === null ? null : availableGroups[index === 2 ? 1 : 0]?.id ?? availableGroups[0]?.id ?? null)
+  if (index === 1 || index === 2) selectedComponentCode.value = positiveItems.value[0]?.code ?? null
+}
+
+defineExpose({ setPresentationDetail })
+
 function resizeDuringTransition(timestamp: number) {
   if (!resizeStart) resizeStart = timestamp
   chart.value?.resize()
@@ -350,7 +371,7 @@ onBeforeUnmount(() => {
             <p class="mt-0.5 text-xs text-slate-500">Komposisi Cash Cost · pilih kelompok untuk melihat rincian.</p>
           </div>
         </div>
-        <button v-if="focus" type="button" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500" @click="focus = null">Ringkas</button>
+        <button v-if="focus" type="button" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500" @click="selectGroup(null)">Ringkas</button>
       </header>
 
       <div v-if="!props.data" class="flex h-72 items-center justify-center p-6 text-center text-sm text-slate-500">Memuat rincian Cash Cost…</div>
@@ -359,7 +380,7 @@ onBeforeUnmount(() => {
         <div class="cost-surface relative flex min-w-0 overflow-hidden rounded-xl bg-slate-50" :class="{ 'reduce-motion': reducedMotion }" :style="{ '--callout-height': `${calloutHeight}px` }" role="group" aria-label="Dominasi Biaya Tanaman dan Biaya Pengolahan">
           <div v-for="group in groups" :key="group.id" class="cost-group relative h-full min-w-0 overflow-hidden border-[3px] border-white text-white" :style="{ width: groupWidth(group.id), backgroundColor: palette[group.id].base }">
             <UTooltip :content="{ side: 'top', sideOffset: 8, collisionPadding: 12 }" :ui="{ content: 'block h-auto max-h-none w-auto max-w-[min(320px,calc(100vw-24px))] rounded-xl border border-slate-200 bg-white p-0 text-slate-800 shadow-xl whitespace-normal select-text' }">
-              <button type="button" class="flex h-full w-full flex-col items-center justify-center p-3 text-center tabular-nums transition-opacity sm:p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-white" :class="focus === group.id ? 'pointer-events-none opacity-0' : 'opacity-100'" :aria-label="`${group.name}, REAL ${formatRupiahFull(group.subtotal?.real)}, lihat rincian`" :tabindex="focus === group.id ? -1 : 0" @click="focus = group.id">
+              <button type="button" class="flex h-full w-full flex-col items-center justify-center p-3 text-center tabular-nums transition-opacity sm:p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-white" :class="focus === group.id ? 'pointer-events-none opacity-0' : 'opacity-100'" :aria-label="`${group.name}, REAL ${formatRupiahFull(group.subtotal?.real)}, lihat rincian`" :tabindex="focus === group.id ? -1 : 0" @click="selectGroup(group.id)">
                 <span class="group-title font-extrabold leading-tight">{{ group.name }}</span>
                 <strong class="group-value mt-2 leading-tight">{{ formatRupiahCompact(group.subtotal?.real) }}</strong>
                 <span class="mt-2 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold leading-4 text-slate-800">{{ contributionLabel(groupShare(group.subtotal)) }}</span>
@@ -374,8 +395,13 @@ onBeforeUnmount(() => {
               <span>{{ activeGroup.name }} <span class="font-medium text-slate-500">· {{ formatRupiahCompact(activeGroup.subtotal?.real) }}</span></span>
               <span class="hidden text-[10px] font-medium text-slate-500 sm:inline">Porsi dalam kelompok</span>
             </div>
+            <div v-if="selectedComponent" class="flex shrink-0 flex-wrap gap-x-3 border-y border-orange-100 bg-orange-50 px-3 py-2 text-xs text-slate-700" aria-live="polite">
+              <strong>{{ selectedComponent.label }}</strong>
+              <span>REAL {{ formatRupiahCompact(selectedComponent.real) }}</span>
+              <span>RKAP {{ formatRupiahCompact(selectedComponent.rkap) }}</span>
+            </div>
             <div ref="chartArea" class="relative min-h-0 w-full flex-1">
-              <VChart v-if="positiveItems.length" ref="chart" :option="chartOption" :update-options="{ notMerge: false }" autoresize class="absolute inset-0 h-full w-full" :aria-label="`Rincian ${activeGroup.name}`" @rendered="measureTiles" />
+              <VChart v-if="positiveItems.length" ref="chart" :option="chartOption" :update-options="{ notMerge: false }" autoresize class="absolute inset-0 h-full w-full" :aria-label="`Rincian ${activeGroup.name}`" @rendered="measureTiles" @click="selectComponent" />
               <div v-else class="flex h-full items-center justify-center p-4 text-center text-sm text-slate-500">Tidak ada komponen dengan REAL positif untuk ditampilkan sebagai area.</div>
               <div v-for="tile in tileLabels" :key="tile.code" class="pointer-events-none absolute z-10 overflow-hidden text-center text-white tabular-nums" :style="{ left: `${tile.x}px`, top: `${tile.y}px`, width: `${tile.width}px`, height: `${tile.height}px` }" aria-hidden="true">
                 <span v-if="tile.badgeFits" class="absolute right-2 top-2 z-10 rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold leading-4 shadow-sm" :style="{ color: badgeColor(tile.color) }">{{ tile.percent }}</span>
@@ -389,7 +415,7 @@ onBeforeUnmount(() => {
               <path v-for="(tile, index) in callouts" :key="tile.code" :d="calloutPath(tile, index)" :stroke="tile.color" stroke-width="1.5" fill="none" />
             </svg>
             <div v-if="callouts.length" class="relative z-20 grid shrink-0 gap-1 border-t border-slate-200 bg-slate-50 p-1" :style="{ height: `${calloutHeight}px`, gridTemplateColumns: `repeat(${calloutColumns}, minmax(0, 1fr))` }">
-              <button v-for="tile in callouts" :key="tile.code" type="button" class="flex min-w-0 flex-col items-start justify-center gap-1 rounded-md border border-slate-200 border-t-2 bg-white px-2 py-1 text-left text-[11px] font-bold leading-tight text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500" :style="{ borderTopColor: tile.color }" :aria-label="`${tile.item.label}, kontribusi ${tile.percent}, REAL ${formatRupiahFull(tile.item.real)}`" @mouseenter="showComponentTooltip(tile.code)" @mouseleave="hideComponentTooltip" @focus="showComponentTooltip(tile.code)" @blur="hideComponentTooltip" @click="showComponentTooltip(tile.code)">
+              <button v-for="tile in callouts" :key="tile.code" type="button" class="flex min-w-0 flex-col items-start justify-center gap-1 rounded-md border border-slate-200 border-t-2 bg-white px-2 py-1 text-left text-[11px] font-bold leading-tight text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500" :style="{ borderTopColor: tile.color }" :aria-label="`${tile.item.label}, kontribusi ${tile.percent}, REAL ${formatRupiahFull(tile.item.real)}`" @mouseenter="showComponentTooltip(tile.code)" @mouseleave="hideComponentTooltip" @focus="showComponentTooltip(tile.code)" @blur="hideComponentTooltip" @click="selectComponent({ data: { code: tile.code } })">
                 <span class="min-w-0" style="overflow-wrap:anywhere">{{ tile.item.label }}</span>
                 <span v-if="!tile.badgeFits" class="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold shadow-sm ring-1 ring-slate-200" :style="{ color: badgeColor(tile.color) }">{{ tile.percent }}</span>
               </button>

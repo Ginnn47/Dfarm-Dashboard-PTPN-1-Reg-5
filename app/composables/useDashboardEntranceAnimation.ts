@@ -84,7 +84,10 @@ export function useDashboardEntranceAnimation(
     if (hasAnimated.value) return
     if (!containerRef.value) return
 
-    if (prefersReducedMotion()) {
+    if (
+      prefersReducedMotion()
+      || (typeof document !== 'undefined' && document.documentElement.dataset.presentationActive === 'true')
+    ) {
       hasAnimated.value = true
       return
     }

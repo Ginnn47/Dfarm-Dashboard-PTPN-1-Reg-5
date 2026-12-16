@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import ChartCard from '../reusable/ChartCard.vue'
 import { DatabaseSearchIcon } from '@hugeicons/core-free-icons'
 import { formatRupiahFull } from '~/utils/formatters'
@@ -9,6 +9,7 @@ const props = defineProps<{
   transactions: OnFarmActualTransaction[]
   searchQuery: string
   selectedProject?: string | null
+  highlightedRowIndex?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -55,6 +56,12 @@ function resetSearch() {
   emit('update:searchQuery', '')
   currentPage.value = 1
 }
+
+watch(() => props.highlightedRowIndex, (idx) => {
+  if (idx !== null && idx !== undefined) {
+    currentPage.value = 1
+  }
+})
 </script>
 
 <template>
@@ -125,7 +132,7 @@ function resetSearch() {
         </div>
       </template>
 
-      <div class="overflow-x-auto rounded-xl border border-slate-200">
+      <div data-presentation-rows class="overflow-x-auto rounded-xl border border-slate-200">
         <table class="w-full text-left text-xs">
           <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
             <tr>
@@ -141,9 +148,22 @@ function resetSearch() {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-normal">
-            <tr v-for="tx in paginated" :key="tx.id" class="hover:bg-slate-50/70 transition-colors">
+            <tr
+              v-for="(tx, rowIdx) in paginated"
+              :key="tx.id"
+              class="transition-all duration-300"
+              :class="highlightedRowIndex === rowIdx
+                ? 'bg-sky-50/95 ring-1 ring-inset ring-sky-300'
+                : 'hover:bg-slate-50/70'"
+            >
               <td class="p-3 text-center font-mono text-[11px] text-slate-400 tabular-nums">
-                {{ tx.sourceRow }}
+                <span
+                  v-if="highlightedRowIndex === rowIdx"
+                  class="inline-flex items-center rounded-md bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                >
+                  #{{ rowIdx + 1 }}
+                </span>
+                <template v-else>{{ tx.sourceRow }}</template>
               </td>
               <td class="p-3 text-center font-bold text-slate-700 tabular-nums font-mono">
                 {{ tx.period }}
@@ -219,6 +239,7 @@ function resetSearch() {
               type="button"
               :disabled="currentPage === totalPages"
               class="rounded-lg border border-slate-200 px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-2xs"
+              data-presentation-next
               @click="nextPage"
             >
               Selanjutnya →

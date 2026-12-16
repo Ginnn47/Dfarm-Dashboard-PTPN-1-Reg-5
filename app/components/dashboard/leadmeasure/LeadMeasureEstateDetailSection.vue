@@ -194,7 +194,7 @@ function formatWeekly(val: number | null | undefined): string {
         </button>
       </div>
 
-      <div class="overflow-x-auto">
+      <div data-presentation-rows class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
           <!-- Grouped Column Header -->
           <thead>

@@ -1333,6 +1333,8 @@ function nextTxPage() {
               :class="activeTab === 'summary'
                 ? 'bg-sky-500 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 bg-transparent'"
+              data-presentation-wbs-tab="0"
+              :aria-pressed="activeTab === 'summary'"
               @click="activeTab = 'summary'"
             >
               <HugeiconsIcon :icon="File01Icon" :size="15" />
@@ -1346,6 +1348,8 @@ function nextTxPage() {
               :class="activeTab === 'accounting'
                 ? 'bg-sky-500 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 bg-transparent'"
+              data-presentation-wbs-tab="1"
+              :aria-pressed="activeTab === 'accounting'"
               @click="activeTab = 'accounting'"
             >
               <HugeiconsIcon :icon="CreditCardIcon" :size="15" />
@@ -1359,6 +1363,8 @@ function nextTxPage() {
               :class="activeTab === 'transactions'
                 ? 'bg-sky-500 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 bg-transparent'"
+              data-presentation-wbs-tab="2"
+              :aria-pressed="activeTab === 'transactions'"
               @click="activeTab = 'transactions'"
             >
               <HugeiconsIcon :icon="PayByCheckIcon" :size="15" />

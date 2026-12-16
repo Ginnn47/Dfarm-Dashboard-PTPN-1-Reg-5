@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { usePresentationMode } from '~/composables/usePresentationMode'
 import {
   Leaf01Icon,
   CloudAngledRainIcon,
@@ -60,8 +61,70 @@ const {
 } = useRainfallDashboard()
 
 const pageContainer = ref<HTMLElement | null>(null)
+const climateDonutRef = ref<InstanceType<typeof RainfallClimateDonutCard> | null>(null)
+const estateRankingRef = ref<InstanceType<typeof RainfallEstateRankingChart> | null>(null)
+const matrixRef = ref<InstanceType<typeof RainfallMonthlyMatrix> | null>(null)
 const rangePreset = ref<AnalysisRangePreset>('ytd')
 const initialLoading = computed(() => isLoading.value && !dashboardData.value)
+
+const {
+  isActive: isPresentationActive,
+  isFilterPanelOpen,
+  registerPageBridge,
+} = usePresentationMode()
+
+let unregisterPresentationBridge: (() => void) | null = null
+
+watch(isFilterPanelOpen, async (open) => {
+  if (!open || !isPresentationActive.value) return
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-presentation-filter-host]')?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start',
+  })
+})
+
+onMounted(() => {
+  unregisterPresentationBridge = registerPageBridge('rainfall', {
+    getStatus: () => {
+      if (initialLoading.value) return 'loading'
+      if (activeSourceId.value === 'google-sheets' && isError.value && !dashboardData.value) return 'error'
+      if (!dashboardData.value) return 'empty'
+      return 'ready'
+    },
+    getErrorMessage: () => sourceError.value,
+    setViewMode: async (sceneId, modeIndex) => {
+      if (sceneId === 'R3') climateDonutRef.value?.setPresentationMode(modeIndex)
+      else if (sceneId === 'R5') estateRankingRef.value?.setPresentationMode(modeIndex)
+      await nextTick()
+    },
+    runShowcase: async (sceneId, rowIndex) => {
+      if (sceneId === 'R6') {
+        matrixRef.value?.setPresentationRow(rowIndex)
+        await nextTick()
+      }
+    },
+    applyFilterPreset: (preset) => {
+      if (preset.tahun && preset.tahun !== 'ALL') {
+        selectedYear.value = Number(preset.tahun)
+      }
+      if (preset.agregasi === 'max' || preset.agregasi === 'avg') {
+        agregasi.value = preset.agregasi
+      }
+    },
+    resetFilterState: () => handleResetAll(),
+    retryLoad: () => refresh(),
+    getActiveFilterSummary: () => {
+      if (!hasActiveFilters.value) return null
+      return filterChips.value.map((chip) => chip.value).join(' · ')
+    },
+  })
+})
+
+onBeforeUnmount(() => {
+  unregisterPresentationBridge?.()
+  unregisterPresentationBridge = null
+})
 
 useDashboardEntranceAnimation(pageContainer, {
   isReady: computed(() => !isLoading.value && Boolean(dashboardData.value)),
@@ -394,23 +457,29 @@ const sorotanScopeBadge = computed(() => {
       badge-text="Google Sheets · Memuat data..."
     />
 
-    <FilterGlobal
+    <div
       v-else
-      data-animate-section
-      tone="emerald"
-      :columns="4"
-      :fields="filterFields"
-      :chips="filterChips"
-      :status-text="filterStatusText"
-      :status-loading="isApplyingFilters"
-      status-loading-text="Menerapkan filter"
-      progress-placement="footer"
-      :show-reset="hasActiveFilters"
-      @change="handleFilterChange"
-      @range-change="handleRangeChange"
-      @remove-chip="handleRemoveChip"
-      @reset="handleResetAll"
-    />
+      v-show="!isPresentationActive || isFilterPanelOpen"
+      data-presentation-ui
+      data-presentation-filter-host
+    >
+      <FilterGlobal
+        data-animate-section
+        tone="emerald"
+        :columns="4"
+        :fields="filterFields"
+        :chips="filterChips"
+        :status-text="filterStatusText"
+        :status-loading="isApplyingFilters"
+        status-loading-text="Menerapkan filter"
+        progress-placement="footer"
+        :show-reset="hasActiveFilters"
+        @change="handleFilterChange"
+        @range-change="handleRangeChange"
+        @remove-chip="handleRemoveChip"
+        @reset="handleResetAll"
+      />
+    </div>
 
     <!-- HONEST REMOTE ERROR STATE (ZERO SILENT FALLBACK) -->
     <DataLoadingState
@@ -428,35 +497,37 @@ const sorotanScopeBadge = computed(() => {
 
     <!-- UNIFIED V6.3 SINGLE-PAGE DASHBOARD (ALL 4 LAYERS CONTINUOUSLY VISIBLE) -->
     <UApp v-else-if="dashboardData" :toaster="null">
-      <!-- 5 KPI CARDS -->
-      <section data-animate-section aria-labelledby="rainfall-kpi-heading">
-        <div class="mb-3.5 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Ringkasan</p>
-            <h2 id="rainfall-kpi-heading" class="mt-0.5 text-xl font-bold text-slate-900">
-              Kondisi Curah Hujan &amp; Iklim
-            </h2>
+      <!-- SCENE R1: 5 KPI CARDS + RAINFALL ALERT STREAM -->
+      <div data-presentation-scene="rain-kpi" data-presentation-stage="kpi" class="space-y-6">
+        <section data-animate-section aria-labelledby="rainfall-kpi-heading">
+          <div class="mb-3.5 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Ringkasan</p>
+              <h2 id="rainfall-kpi-heading" class="mt-0.5 text-xl font-bold text-slate-900">
+                Kondisi Curah Hujan &amp; Iklim
+              </h2>
+            </div>
+            <p class="text-xs font-medium text-slate-500">
+              Rentang: <strong class="text-slate-700">{{ displayedRangeCaption }}</strong> · {{ activeYearCaption }}
+              <template v-if="displayedEstateLabel"> · Fokus: <strong class="text-emerald-700">{{ displayedEstateLabel }}</strong></template>
+            </p>
           </div>
-          <p class="text-xs font-medium text-slate-500">
-            Rentang: <strong class="text-slate-700">{{ displayedRangeCaption }}</strong> · {{ activeYearCaption }}
-            <template v-if="displayedEstateLabel"> · Fokus: <strong class="text-emerald-700">{{ displayedEstateLabel }}</strong></template>
-          </p>
-        </div>
-        <MetricCardGrid :items="kpiItems" ariaLabel="Ringkasan KPI Rainfall" />
-      </section>
+          <MetricCardGrid :items="kpiItems" ariaLabel="Ringkasan KPI Rainfall" />
+        </section>
 
-      <!-- RAINFALL ALERT STREAM -->
-      <div data-animate-section>
-        <RainfallAlertStream
-          :alerts="dashboardData.alerts"
-          :source-label="streamSourceLabel"
-          :daily-years="dailyAnalytics.coverageYears"
-          :monthly-years="alertMonthlyYears"
-        />
+        <!-- RAINFALL ALERT STREAM -->
+        <div data-animate-section>
+          <RainfallAlertStream
+            :alerts="dashboardData.alerts"
+            :source-label="streamSourceLabel"
+            :daily-years="dailyAnalytics.coverageYears"
+            :monthly-years="alertMonthlyYears"
+          />
+        </div>
       </div>
 
-      <!-- LAYER 1: HERO ROW (8 / 4 SPLIT) -->
-      <section data-animate-section class="grid grid-cols-1 gap-6 xl:grid-cols-12 items-stretch">
+      <!-- SCENE R2: LAYER 1 HERO ROW (8 / 4 SPLIT) -->
+      <section data-animate-section data-presentation-scene="rain-trend" data-presentation-stage="chart" class="grid grid-cols-1 gap-6 xl:grid-cols-12 items-stretch">
         <div class="xl:col-span-8 min-w-0">
           <RainfallMonthlyTrendChart
             :series="dashboardData.monthlySeries"
@@ -477,10 +548,11 @@ const sorotanScopeBadge = computed(() => {
         </div>
       </section>
 
-      <!-- LAYER 2: ANALYTICAL PAIR (50% | 50%) -->
-      <section data-animate-section class="grid grid-cols-1 gap-6 lg:grid-cols-2 items-stretch">
-        <div class="min-w-0">
+      <!-- SCENE R3 & R4: LAYER 2 ANALYTICAL PAIR -->
+      <section data-animate-section data-presentation-scene-group class="grid grid-cols-1 gap-6 lg:grid-cols-2 items-stretch">
+        <div data-presentation-scene="rain-climate" data-presentation-stage="chart" class="min-w-0">
           <RainfallClimateDonutCard
+            ref="climateDonutRef"
             :climate-monthly="dashboardData.climateMonthly"
             :climate-daily-bmkg="dashboardData.climateDailyBmkg"
             :estate-summaries="dashboardData.estateSummaries"
@@ -491,26 +563,30 @@ const sorotanScopeBadge = computed(() => {
             :bulan-akhir="displayedFilters.endMonth"
           />
         </div>
-        <RainfallIntensityQuadrantChart
-          :quadrant-estates="quadrantEstateOverviews"
-          :selected-estate="displayedFilters.estate"
-          :selected-year="displayedFilters.year"
-          :bulan-awal="displayedFilters.startMonth"
-          :bulan-akhir="displayedFilters.endMonth"
-        />
+        <div data-presentation-scene="rain-quadrant" data-presentation-stage="chart" class="min-w-0">
+          <RainfallIntensityQuadrantChart
+            :quadrant-estates="quadrantEstateOverviews"
+            :selected-estate="displayedFilters.estate"
+            :selected-year="displayedFilters.year"
+            :bulan-awal="displayedFilters.startMonth"
+            :bulan-akhir="displayedFilters.endMonth"
+          />
+        </div>
       </section>
 
-      <!-- LAYER 3: FULL-WIDTH ESTATE RANKING -->
-      <section data-animate-section>
+      <!-- SCENE R5: LAYER 3 FULL-WIDTH ESTATE RANKING -->
+      <section data-animate-section data-presentation-scene="rain-ranking" data-presentation-stage="chart">
         <RainfallEstateRankingChart
+          ref="estateRankingRef"
           :estate-summaries="rankedEstateOverviews"
           :selected-year="displayedFilters.year"
         />
       </section>
 
-      <!-- LAYER 4: FULL-WIDTH MONTHLY MATRIX + ANTI-REDUNDANT INLINE DAILY DRAWER -->
-      <section data-animate-section>
+      <!-- SCENE R6: LAYER 4 FULL-WIDTH MONTHLY MATRIX + TOP-3 INLINE DAILY DRAWER -->
+      <section data-animate-section data-presentation-scene="rain-matrix" data-presentation-stage="detail">
         <RainfallMonthlyMatrix
+          ref="matrixRef"
           :estate-summaries="dashboardData.estateSummaries"
           :daily-buckets="dashboardData.dailyBuckets"
           :selected-year="displayedFilters.year"

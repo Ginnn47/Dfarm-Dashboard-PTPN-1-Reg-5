@@ -69,6 +69,19 @@ function detailRows(estate: FinanceEstateCashCostItem) {
 function detailMaximum(estate: FinanceEstateCashCostItem) {
   return Math.max(0, ...detailRows(estate).flatMap((item) => [item.perKgReal ?? 0, item.perKgRkap ?? 0]))
 }
+
+function setPresentationRow(index: number | null) {
+  if (index === null) {
+    expandedEstate.value = null
+    return
+  }
+  const target = props.data.estates[index]
+  expandedEstate.value = target ? estateKey(target) : null
+  selectedSide.value = 'real'
+  selectedGroup.value = 'plantCost'
+}
+
+defineExpose({ setPresentationRow })
 </script>
 
 <template>
@@ -80,7 +93,7 @@ function detailMaximum(estate: FinanceEstateCashCostItem) {
       </div>
       <p class="text-[11px] font-semibold text-slate-500">{{ props.data.estates.length }} baris kebun–komoditas<span v-if="props.data.estates.length > 7"> · gulir untuk melihat lainnya</span></p>
     </div>  
-    <div class="mt-2 max-h-[70vh] space-y-2 overflow-y-auto overscroll-contain pr-1 lg:max-h-[610px]" tabindex="0" aria-label="Daftar estimasi biaya kebun, gulir untuk melihat semua baris">
+    <div data-presentation-rows class="mt-2 max-h-[70vh] space-y-2 overflow-y-auto overscroll-contain pr-1 lg:max-h-[610px]" tabindex="0" aria-label="Daftar estimasi biaya kebun, gulir untuk melihat semua baris">
       <article v-for="estate in props.data.estates" :key="estateKey(estate)" class="overflow-hidden rounded-xl border border-l-[6px] bg-white shadow-xs transition-colors" :class="expandedEstate === estateKey(estate) ? 'border-slate-300 bg-slate-50/40' : 'border-slate-200/90'" :style="{ borderLeftColor: financeCommodityColor(estate.commodity) }">
         <button type="button" class="relative grid min-h-[78px] w-full min-w-0 gap-3 px-4 py-3 text-left hover:bg-slate-50/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-orange-500 lg:grid-cols-[minmax(155px,1fr)_minmax(260px,1.8fr)_minmax(110px,.55fr)_36px] lg:items-center lg:gap-4" :aria-expanded="expandedEstate === estateKey(estate)" :aria-controls="`estate-cost-${estateKey(estate)}`" @click="toggleEstate(estate)">
           <span class="min-w-0 pr-9 leading-tight lg:pr-0"><strong class="block break-words text-sm font-bold text-slate-900">{{ estate.estateName }}</strong><small class="mt-0.5 block text-[11px] text-slate-500">{{ commodityName(estate) }}</small></span>

@@ -43,14 +43,14 @@ let dragStartIdx = 0
 
 const maxStartIndex = computed(() => Math.max(0, sorted.value.length - maxVisible.value))
 
+function moveRows(step: number) {
+  startIndex.value = Math.max(0, Math.min(maxStartIndex.value, startIndex.value + step))
+}
+
 function onWheel(e: WheelEvent) {
-  if (!hasScroll.value) return
+  if (!hasScroll.value || e.deltaY === 0) return
   e.preventDefault()
-  if (e.deltaY > 10) {
-    startIndex.value = Math.min(maxStartIndex.value, startIndex.value + 1)
-  } else if (e.deltaY < -10) {
-    startIndex.value = Math.max(0, startIndex.value - 1)
-  }
+  moveRows(Math.sign(e.deltaY))
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -236,6 +236,7 @@ const option = computed(() => ({
 
 <template>
   <div
+    data-presentation-chart-rows
     class="relative h-[480px] select-none touch-none"
     :class="hasScroll ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''"
     @wheel="onWheel"
@@ -245,5 +246,17 @@ const option = computed(() => ({
     @pointercancel="onPointerUp"
   >
     <VChart :option="option" autoresize class="h-full w-full pointer-events-auto" />
+    <div
+      v-if="hasScroll"
+      class="absolute bottom-0 right-0 flex gap-1"
+      @pointerdown.stop
+    >
+      <button type="button" aria-label="Baris grafik sebelumnya" :disabled="startIndex === 0" class="rounded border border-slate-200 bg-white px-2 text-slate-700 disabled:opacity-40" @click="moveRows(-maxVisible)">
+        ↑
+      </button>
+      <button type="button" data-presentation-next aria-label="Baris grafik berikutnya" :disabled="startIndex === maxStartIndex" class="rounded border border-slate-200 bg-white px-2 text-slate-700 disabled:opacity-40" @click="moveRows(maxVisible)">
+        ↓
+      </button>
+    </div>
   </div>
 </template>

@@ -125,6 +125,7 @@ const resolvedIconColor = computed(() => {
 
 <template>
   <div
+    data-presentation-metric-card
     class="group relative flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 border-t-4 bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
     :class="resolvedAccent"
     :title="tooltip"
@@ -140,11 +141,11 @@ const resolvedIconColor = computed(() => {
     <template v-else>
       <!-- Top Row: Uppercase Label & Clean Matching Icon (No BG) -->
       <div class="flex items-center justify-between gap-3">
-        <p class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 leading-tight line-clamp-1" :title="label">
+        <p data-presentation-metric-label class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 leading-tight line-clamp-1" :title="label">
           {{ label }}
         </p>
 
-        <div v-if="resolvedIcon" class="shrink-0 flex items-center justify-center">
+        <div v-if="resolvedIcon" data-presentation-metric-icon class="shrink-0 flex items-center justify-center">
           <HugeiconsIcon
             :icon="resolvedIcon"
             :size="22"
@@ -156,14 +157,14 @@ const resolvedIconColor = computed(() => {
 
       <!-- Main Value -->
       <div class="mt-2.5 sm:mt-3 flex items-baseline gap-1.5">
-        <span class="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-slate-900 leading-tight" :title="valueTitle">
+        <span data-presentation-metric-value class="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-slate-900 leading-tight" :title="valueTitle">
           {{ formattedValue }}
         </span>
-        <span v-if="unit" class="text-xs font-semibold text-slate-400">{{ unit }}</span>
+        <span v-if="unit" data-presentation-metric-unit class="text-xs font-semibold text-slate-400">{{ unit }}</span>
       </div>
 
       <!-- Bottom Context / Trend -->
-      <div v-if="trend != null || context" class="mt-1 sm:mt-1.5 flex items-center gap-1.5 text-xs leading-tight text-slate-500">
+      <div v-if="trend != null || context" data-presentation-metric-context class="mt-1 sm:mt-1.5 flex items-center gap-1.5 text-xs leading-tight text-slate-500">
         <span
           v-if="trend != null"
           class="inline-flex items-center gap-0.5 font-bold shrink-0"

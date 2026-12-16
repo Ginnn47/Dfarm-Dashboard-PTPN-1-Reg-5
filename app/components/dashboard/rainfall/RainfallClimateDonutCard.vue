@@ -49,6 +49,13 @@ function selectMode(next: ClimateViewMode) {
   forcedAnnualFallback.value = false
 }
 
+function setPresentationMode(modeIndex: 0 | 1) {
+  if (modeIndex === 1) selectMode('annual')
+  else selectMode(props.dailyAvailable ? 'daily' : 'annual')
+}
+
+defineExpose({ setPresentationMode })
+
 const schmidtTypesInfo = Object.values(RAINFALL_CLIMATE_TYPES)
 const climateCategories = [...schmidtTypesInfo, { type: 'N/A', label: 'Belum terklasifikasi', color: '#64748b' }] as const
 

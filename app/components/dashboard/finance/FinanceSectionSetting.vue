@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { FinanceCashCostData, FinanceEstateFinancialStripItem, FinancePeriodMeta, FinanceProfitLossData, FinanceSummaryData } from '../../../../shared/api/finance.ts'
+import { computed, ref } from 'vue'
+import type { FinanceCashCostData, FinanceEstateFinancialStripItem, FinancePeriodMeta, FinanceProfitLossData, FinanceSummaryData, FinanceSummaryResponse } from '../../../../shared/api/finance.ts'
 import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
 import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
 import { formatNumberCompact, formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
@@ -37,6 +37,7 @@ type FinanceSectionView =
       data: FinanceSummaryData
       marqueeEstates: FinanceEstateFinancialStripItem[] | null
       marqueeError?: string | null
+      julySummary: FinanceSummaryResponse | null
       meta?: FinancePeriodMeta
       costData?: FinanceCashCostData | null
       sunburstCostData?: FinanceCashCostData | null
@@ -46,6 +47,37 @@ type FinanceSectionView =
   | { kind: 'profit-loss'; data: FinanceSummaryData; meta?: FinancePeriodMeta }
 
 const props = defineProps<{ view: FinanceSectionView }>()
+const sumMonthlyRef = ref<InstanceType<typeof FncSummaryMonthlyPerformance> | null>(null)
+const contributionRef = ref<InstanceType<typeof FncSummaryMultiSeriesPieChart> | null>(null)
+const dominanceRef = ref<InstanceType<typeof FncSummaryCostDominance> | null>(null)
+const ccCompRef = ref<InstanceType<typeof FncCCCompositionChart> | null>(null)
+const ccEstateRef = ref<InstanceType<typeof FncCCEstateBreakdown> | null>(null)
+const ccDetailRef = ref<InstanceType<typeof FncCCDetailTable> | null>(null)
+const plMatrixRef = ref<InstanceType<typeof FncProfitProfitabilityMatrix> | null>(null)
+const plComparisonRef = ref<InstanceType<typeof FncProfitComparison> | null>(null)
+const plWaterfallRef = ref<InstanceType<typeof FncProfitWaterfall> | null>(null)
+const plExpenseRef = ref<InstanceType<typeof FncProfitExpenseStructure> | null>(null)
+const plStatementRef = ref<InstanceType<typeof FncProfitStatementTable> | null>(null)
+
+function runPresentationViewMode(sceneId: string, modeIndex: 0 | 1) {
+  if (sceneId === 'FS2') sumMonthlyRef.value?.setPresentationMode(modeIndex)
+  else if (sceneId === 'FS3') contributionRef.value?.setPresentationMode(modeIndex)
+  else if (sceneId === 'FP3') plWaterfallRef.value?.setPresentationMode(modeIndex)
+  else if (sceneId === 'FP4') plExpenseRef.value?.setPresentationMode(modeIndex)
+}
+
+function runPresentationShowcase(sceneId: string, rowIndex: number | null) {
+  if (sceneId === 'FS3') contributionRef.value?.setPresentationDetail(rowIndex)
+  else if (sceneId === 'FS5') dominanceRef.value?.setPresentationDetail(rowIndex)
+  else if (sceneId === 'FC2') ccCompRef.value?.setPresentationMode(rowIndex ?? 0)
+  else if (sceneId === 'FP2') plComparisonRef.value?.setPresentationMetric(rowIndex)
+  else if (sceneId === 'FC4') ccEstateRef.value?.setPresentationRow(rowIndex)
+  else if (sceneId === 'FC5') ccDetailRef.value?.setPresentationTab(rowIndex)
+  else if (sceneId === 'FP5') plMatrixRef.value?.setPresentationRow(rowIndex)
+  else if (sceneId === 'FP6') plStatementRef.value?.setPresentationRow(rowIndex)
+}
+
+defineExpose({ runPresentationViewMode, runPresentationShowcase })
 
 function profitLossCoverageNarrative(data: FinanceProfitLossData) {
   const warnings = [...new Set(data.sourceWarnings.filter(Boolean))]
@@ -79,8 +111,14 @@ function profitLossCoverageNarrative(data: FinanceProfitLossData) {
   ].filter((paragraph) => paragraph.text)
 }
 
-const profitCoverage = computed(() => props.view.kind === 'profit-loss'
+const profitCoverage = computed(() => props.view.kind === 'summary'
   ? profitLossCoverageNarrative(props.view.data.profitLoss) : [])
+
+const sourceNotices = computed(() => {
+  const view = props.view
+  if (view.kind !== 'summary') return []
+  return [...new Set([...view.data.sourceWarnings, ...(view.costData?.sourceWarnings ?? [])].filter(Boolean))]
+})
 
 const FINANCE_KPI_VISUALS = {
   'Penjualan Bersih': { icon: Coins01Icon, accent: 'border-t-emerald-600', iconColor: 'text-emerald-600' },
@@ -242,39 +280,69 @@ function profitLossKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): Met
 
 <template>
   <div v-if="view.kind === 'summary'" class="space-y-5">
-    <p v-for="warning in view.data.sourceWarnings.filter((item) => item.startsWith('LM13 '))" :key="warning" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">{{ warning }}</p>
-    <MetricCardGrid :items="summaryKpis(view.data, view.meta)" ariaLabel="Finance Summary KPI" />
-    <FncSummaryMonthlyPerformance :data="view.data" :meta="view.meta" :cost-data="view.costData" :marquee-estates="view.marqueeEstates" :marquee-error="view.marqueeError" />
-    <FncSummaryMultiSeriesPieChart :data="view.data" :meta="view.meta" :cost-data="view.sunburstCostData" :cost-error="view.sunburstCostError" />
-    <FncSummaryFinancialRatio :data="view.data" :meta="view.meta" />
-    <FncSummaryCostDominance :data="view.costData" :meta="view.meta" />
-  </div>
-  <div v-else-if="view.kind === 'cash-cost'" class="space-y-5">
-    <p v-for="warning in view.data.sourceWarnings ?? []" :key="warning" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">{{ warning }}</p>
-    <MetricCardGrid :items="cashCostKpis(view.data)" ariaLabel="Finance Cash Cost KPI" />
-    <FncCCCompositionChart :data="view.data" :year="view.year" :basis="view.basis" :analysis-label="financeRangeLabel(view.period)" />
-    <FncCCVarianceChart :data="view.data" :basis="view.basis" :analysis-label="financeRangeLabel(view.period)" />
-    <FncCCEstateBreakdown :data="view.data" :year="view.year" :basis="view.basis" :analysis-label="financeRangeLabel(view.period)" />
-    <FncCCDetailTable :data="view.data" :period="view.period" />
-  </div>
-  <div v-else-if="view.kind === 'profit-loss' && view.data.profitLoss.effectivePeriod?.month === 7" class="space-y-5">
-    <div role="note" class="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-orange-200/80 bg-orange-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700">
-      <span class="inline-flex items-center gap-1.5 font-bold text-orange-900"><span class="size-1.5 rounded-full bg-[#FF6900]" aria-hidden="true" />Data efektif: Januari–Juli 2026</span>
-      <span class="text-slate-400" aria-hidden="true">·</span>
-      <span>Profit &amp; Loss memakai cut-off tetap meski filter global berbeda.</span>
+    <div data-presentation-scene="fin-sum-kpi" data-presentation-stage="kpi">
+      <MetricCardGrid :items="summaryKpis(view.data, view.meta)" ariaLabel="Finance Summary KPI" />
     </div>
-    <MetricCardGrid :items="profitLossKpis(view.data, view.data.profitLoss.effectivePeriod)" ariaLabel="Finance Profit & Loss KPI" />
-    <FncProfitComparison :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    <FncProfitWaterfall :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    <FncProfitExpenseStructure :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    <FncProfitProfitabilityMatrix :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    <FncProfitStatementTable :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
-    <details v-if="profitCoverage.length" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
-      <summary class="cursor-pointer font-bold">Catatan cakupan sumber</summary>
-      <div class="mt-2 space-y-2">
+    <div data-presentation-scene="fin-sum-monthly" data-presentation-stage="chart">
+      <FncSummaryMonthlyPerformance ref="sumMonthlyRef" :data="view.data" :meta="view.meta" :cost-data="view.costData" :marquee-estates="view.marqueeEstates" :marquee-error="view.marqueeError" />
+    </div>
+    <div data-presentation-scene="fin-sum-pie" data-presentation-stage="chart">
+      <FncSummaryMultiSeriesPieChart ref="contributionRef" :revenue="view.julySummary" :revenue-error="view.marqueeError" :meta="view.meta" :cost-data="view.sunburstCostData" :cost-error="view.sunburstCostError" />
+    </div>
+    <div data-presentation-scene="fin-sum-ratio" data-presentation-stage="detail">
+      <FncSummaryFinancialRatio :data="view.data" :meta="view.meta" />
+    </div>
+    <div data-presentation-scene="fin-sum-dominance" data-presentation-stage="chart">
+      <FncSummaryCostDominance ref="dominanceRef" :data="view.costData" :meta="view.meta" />
+    </div>
+    <details data-presentation-hide class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-5 text-slate-600">
+      <summary class="cursor-pointer font-semibold text-slate-700">Catatan data Finance</summary>
+      <div class="mt-3 space-y-3">
+        <ul v-if="sourceNotices.length" class="list-disc space-y-1 pl-5">
+          <li v-for="notice in sourceNotices" :key="notice">{{ notice }}</li>
+        </ul>
+        <p><strong>Periode Profit &amp; Loss.</strong> Data efektif Januari–Juli 2026 meski filter global berbeda.</p>
         <p v-for="paragraph in profitCoverage" :key="paragraph.title"><strong>{{ paragraph.title }}.</strong> {{ paragraph.text }}</p>
+        <p>Nilai yang belum tersedia dibedakan dari nol.</p>
       </div>
     </details>
+  </div>
+  <div v-else-if="view.kind === 'cash-cost'" class="space-y-5">
+    <div data-presentation-scene="fin-cc-kpi" data-presentation-stage="kpi">
+      <MetricCardGrid :items="cashCostKpis(view.data)" ariaLabel="Finance Cash Cost KPI" />
+    </div>
+    <div data-presentation-scene="fin-cc-comp" data-presentation-stage="chart">
+      <FncCCCompositionChart ref="ccCompRef" :data="view.data" :year="view.year" :basis="view.basis" :analysis-label="financeRangeLabel(view.period)" />
+    </div>
+    <div data-presentation-scene="fin-cc-variance" data-presentation-stage="chart">
+      <FncCCVarianceChart :data="view.data" :basis="view.basis" :analysis-label="financeRangeLabel(view.period)" />
+    </div>
+    <div data-presentation-scene="fin-cc-estate" data-presentation-stage="detail">
+      <FncCCEstateBreakdown ref="ccEstateRef" :data="view.data" :year="view.year" :basis="view.basis" :analysis-label="financeRangeLabel(view.period)" />
+    </div>
+    <div data-presentation-scene="fin-cc-detail" data-presentation-stage="detail">
+      <FncCCDetailTable ref="ccDetailRef" :data="view.data" :period="view.period" />
+    </div>
+  </div>
+  <div v-else-if="view.kind === 'profit-loss' && view.data.profitLoss.effectivePeriod?.month === 7" class="space-y-5">
+    <div data-presentation-scene="fin-pl-kpi" data-presentation-stage="kpi" class="space-y-4">
+      <MetricCardGrid :items="profitLossKpis(view.data, view.data.profitLoss.effectivePeriod)" ariaLabel="Finance Profit & Loss KPI" />
+    </div>
+    <div data-presentation-scene="fin-pl-comp" data-presentation-stage="chart">
+      <FncProfitComparison ref="plComparisonRef" :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
+    </div>
+    <div data-presentation-scene="fin-pl-waterfall" data-presentation-stage="chart">
+      <FncProfitWaterfall ref="plWaterfallRef" :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
+    </div>
+    <div data-presentation-scene="fin-pl-expense" data-presentation-stage="detail">
+      <FncProfitExpenseStructure ref="plExpenseRef" :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
+    </div>
+    <div data-presentation-scene="fin-pl-matrix" data-presentation-stage="detail">
+      <FncProfitProfitabilityMatrix ref="plMatrixRef" :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
+    </div>
+    <div data-presentation-scene="fin-pl-statement" data-presentation-stage="detail">
+      <FncProfitStatementTable ref="plStatementRef" :data="view.data.profitLoss" :meta="view.data.profitLoss.effectivePeriod" />
+    </div>
   </div>
   <FinanceStatePanel v-else tone="maintenance" title="Data Profit & Loss Juli belum dimuat" description="Muat ulang server Finance untuk mengambil respons Juli YTD terbaru." />
 </template>

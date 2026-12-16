@@ -366,6 +366,11 @@ function selectMetric(id: FinanceProfitLossMetricId) {
   selectedMetricId.value = id
   hoverPreview.value = null
 }
+function setPresentationMetric(index: number | null) {
+  const metric = METRICS[index ?? 0]
+  if (metric) selectMetric(metric.id)
+}
+defineExpose({ setPresentationMetric })
 
 function selectedComparison(id: FinanceProfitLossMetricId): FinanceProfitLossComparisonValue {
   if (!selectedRow.value) return EMPTY_VALUE
@@ -596,7 +601,7 @@ onUnmounted(() => {
         </div>
       </article>
 
-      <aside class="profit-summary min-w-0 rounded-2xl border border-orange-300/60 p-4 shadow-md sm:p-5" aria-label="Ringkasan Kinerja Profit dan Loss">
+      <aside data-presentation-rows class="profit-summary min-w-0 rounded-2xl border border-orange-300/60 p-4 shadow-md sm:p-5" aria-label="Ringkasan Kinerja Profit dan Loss">
         <div class="profit-summary-header">
           <div>
             <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-orange-200">Finance / Profit &amp; Loss</p>

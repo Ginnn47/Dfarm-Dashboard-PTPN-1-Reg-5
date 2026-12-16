@@ -179,13 +179,13 @@ onBeforeUnmount(() => {
 <template>
   <UApp :toaster="null">
   <aside
-    class="finance-marquee-frame min-w-0 overflow-hidden rounded-xl bg-[#742607] text-white"
+    class="finance-marquee-frame h-[540px] min-h-0 min-w-0 overflow-hidden rounded-xl bg-[#742607] text-white lg:h-full"
     aria-label="Ringkasan keuangan kebun"
   >
     <div
       v-if="items.length"
       ref="viewportRef"
-      class="finance-estate-viewport h-[540px] overflow-hidden p-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#8BE3AA]"
+      class="finance-estate-viewport h-full overflow-hidden p-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#8BE3AA]"
       :class="[isDragging ? 'cursor-grabbing select-none' : 'cursor-grab', prefersReducedMotion ? 'overflow-y-auto' : '']"
       role="region"
       aria-label="Ringkasan keuangan kebun. Fokus untuk menjeda gerakan."
@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-else class="flex h-[540px] items-center justify-center p-5 text-center text-sm text-[#F4BC99]">
+    <div v-else class="flex h-full items-center justify-center p-5 text-center text-sm text-[#F4BC99]">
       {{ props.error || (props.estates === null ? 'Memuat data keuangan kebun…' : 'Data keuangan kebun belum tersedia.') }}
     </div>
   </aside>

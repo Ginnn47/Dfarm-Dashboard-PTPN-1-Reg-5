@@ -32,6 +32,17 @@ const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul']
 
 watch(() => props.data.profitabilityMatrix, () => { selectedId.value = null })
 
+function setPresentationRow(index: number | null) {
+  if (index === null) {
+    selectedId.value = null
+    return
+  }
+  const target = rows.value[index]
+  selectedId.value = target ? target.id : null
+}
+
+defineExpose({ setPresentationRow })
+
 async function toggle(row: FinanceProfitabilityMatrixItem, event: MouseEvent) {
   selectedId.value = selectedId.value === row.id ? null : row.id
   if (!selectedId.value) return
@@ -132,7 +143,7 @@ const chartOption = computed(() => ({
       </span>
     </header>
 
-    <div v-if="rows.length" ref="listRef" class="mt-3 lg:max-h-[520px] lg:overflow-y-auto lg:overscroll-contain lg:pr-1 lg:[scrollbar-width:thin]">
+    <div data-presentation-rows v-if="rows.length" ref="listRef" class="mt-3 lg:max-h-[520px] lg:overflow-y-auto lg:overscroll-contain lg:pr-1 lg:[scrollbar-width:thin]">
       <article v-for="row in rows" :key="row.id" class="border-b border-slate-200/80 transition-colors last:border-b-0"
         :class="selectedId === row.id ? 'my-2 rounded-xl border border-slate-300 bg-slate-50/80 shadow-xs' : 'hover:bg-slate-50/60'">
         <button type="button" class="grid w-full grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2 sm:gap-x-4 gap-y-2 px-3 py-3 text-left focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-orange-500 lg:grid-cols-[4.75rem_minmax(0,1.4fr)_minmax(0,.9fr)_minmax(0,.7fr)_minmax(0,.95fr)_1.25rem]"

@@ -23,4 +23,299 @@
 
 @media (min-width: 64rem) {
   .app-content-width { width: min(calc(100% - 2rem), max(84%, 75rem)); }
+  .presentation-active .app-content-width { width: min(calc(100% - 2.5rem), 116rem); }
+}
+
+[data-presentation-scene] {
+  scroll-margin-top: 1.25rem;
+}
+
+.presentation-stage-active [data-presentation-focused="true"] [data-presentation-rows] {
+  max-height: 55dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+
+.presentation-stage-active [data-presentation-scene="onfarm-s2-projects"] [data-presentation-rows] {
+  max-height: 35dvh;
+}
+
+.presentation-stage-active [data-presentation-focused="true"] [data-presentation-rows]:has([data-presentation-project-detail]) {
+  max-height: max(12rem, calc(100dvh - 18rem));
+}
+
+.presentation-stage-active [data-presentation-focused="true"] [data-presentation-rows]:has([data-presentation-project-detail]) :is([data-presentation-project-row="collapsed"], [data-presentation-project-pagination]) {
+  display: none;
+}
+
+@keyframes presentationStageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Full-Stage 1-Visual Spotlight Mode */
+.presentation-stage-active [data-presentation-hide] {
+  display: none !important;
+}
+
+.presentation-stage-active [data-presentation-scene]:not([data-presentation-focused="true"]) {
+  display: none !important;
+}
+
+.presentation-stage-active [data-presentation-scene-group]:not(:has([data-presentation-focused="true"])) {
+  display: none !important;
+}
+
+.presentation-stage-active [data-presentation-scene-group]:has([data-presentation-focused="true"]) {
+  display: block !important;
+  margin-top: 0 !important;
+}
+
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"] {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+  margin-top: 0 !important;
+  animation: presentationStageEnter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Compact single-row TV header strip so charts fill maximum 16:9 area */
+.presentation-stage-active [data-presentation-header] {
+  border-radius: 1rem !important;
+  padding: 0.25rem !important;
+}
+
+.presentation-stage-active [data-presentation-header-inner] {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem !important;
+  border-radius: 0.85rem !important;
+  padding: 0.55rem 1.1rem !important;
+}
+
+.presentation-stage-active [data-presentation-header-title] {
+  margin-top: 0 !important;
+  font-size: 1.05rem !important;
+  line-height: 1.25 !important;
+}
+
+.presentation-stage-active [data-presentation-header-meta] {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center !important;
+  gap: 0.75rem !important;
+}
+
+/* Expand single-chart scenes to fill 16:9 TV viewport cleanly with crisp native ECharts resize */
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) :has(> x-vue-echarts),
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) :has(> .echarts) {
+  height: clamp(500px, 72vh, 780px) !important;
+  min-height: clamp(500px, 72vh, 780px) !important;
+}
+
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) x-vue-echarts,
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) .echarts {
+  height: 100% !important;
+  min-height: clamp(500px, 72vh, 780px) !important;
+}
+
+.presentation-stage-active [data-presentation-scene^="fin-"][data-presentation-focused="true"] {
+  --finance-panel-height: max(18rem, calc(100dvh - 16rem));
+  max-height: max(16rem, calc(100dvh - 9.5rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-monthly"] .finance-monthly-grid {
+  --finance-monthly-height: var(--finance-panel-height);
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1rem, 4dvh, 2.5rem);
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-heading {
+  justify-content: center;
+  text-align: center;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-heading h2 {
+  font-size: clamp(1.25rem, 2.6vw, 2.5rem);
+  line-height: 1.2;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-grid {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 90rem);
+  margin-inline: auto;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-gauge {
+  width: min(100%, clamp(14rem, 43dvh, 23rem));
+  max-width: none;
+  height: auto;
+  aspect-ratio: 200 / 132;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-label {
+  font-size: clamp(0.875rem, 1.5vw, 1.375rem);
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-value {
+  bottom: 16%;
+  font-size: clamp(1.9rem, 3.8vw, 3.5rem);
+  line-height: 1;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-tooltip {
+  top: 2rem;
+  bottom: auto;
+}
+
+@media (min-width: 768px) {
+  .presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-card {
+    display: grid;
+    align-content: center;
+    min-height: min(62dvh, 37rem);
+  }
+  .presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-monthly"] .finance-marquee-frame,
+.presentation-stage-active [data-presentation-scene="fin-sum-monthly"] .finance-monthly-charts {
+  height: var(--finance-panel-height);
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-pie"] .finance-contribution-profile {
+  height: var(--finance-panel-height);
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-pie"] .finance-contribution-chart {
+  width: min(100%, var(--finance-panel-height));
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-dominance"] .cost-surface,
+.presentation-stage-active [data-presentation-scene="fin-cc-comp"] .composition-chart,
+.presentation-stage-active [data-presentation-scene="fin-cc-variance"] .finance-variance-chart,
+.presentation-stage-active [data-presentation-scene="fin-pl-waterfall"] .finance-waterfall-chart {
+  height: var(--finance-panel-height) !important;
+}
+
+@container profit-shell (min-width: 1024px) {
+  .presentation-stage-active [data-presentation-scene="fin-pl-comp"] .profit-grid {
+    grid-template-rows: repeat(2, minmax(10rem, 1fr));
+    height: var(--finance-panel-height);
+  }
+  .presentation-stage-active [data-presentation-scene="fin-pl-comp"] .profit-chart {
+    min-height: 0;
+  }
+  .presentation-stage-active [data-presentation-scene="fin-pl-comp"] .profit-summary {
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .presentation-stage-active [data-presentation-scene="fin-pl-comp"] .profit-summary > * {
+    flex-shrink: 0;
+  }
+}
+
+/* KPI (+ optional Data Stream) bold TV-scale presentation to eliminate empty whitespace */
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="kpi"] {
+  min-height: 76vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2rem;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] h2 {
+  font-size: clamp(1.5rem, 2.2vw, 2.15rem) !important;
+  line-height: 1.2 !important;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] .metric-grid-auto {
+  gap: 1.5rem !important;
+}
+
+@media (min-width: 1024px) {
+  .presentation-stage-active [data-presentation-stage="kpi"] .metric-grid-auto[style*="--metric-columns: 4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .presentation-stage-active [data-presentation-stage="kpi"] .metric-grid-auto[style*="--metric-columns: 5"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [data-presentation-metric-card] {
+  min-height: clamp(190px, 25vh, 250px);
+  border-top-width: 6px !important;
+  border-radius: 1.35rem !important;
+  padding: 1.65rem 1.85rem !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06) !important;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [data-presentation-metric-label] {
+  font-size: 0.85rem !important;
+  letter-spacing: 0.09em !important;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-pl-kpi"][data-presentation-focused="true"] {
+  min-height: min(70dvh, 40rem);
+  justify-content: safe center;
+  gap: 1rem;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-pl-kpi"] [data-presentation-metric-card] {
+  min-height: clamp(7rem, 17dvh, 12rem);
+  padding: clamp(0.75rem, 2dvh, 1.5rem) !important;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-pl-kpi"] [data-presentation-metric-value] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [data-presentation-metric-icon] {
+  transform: scale(1.35);
+  transform-origin: center right;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [data-presentation-metric-value] {
+  font-size: clamp(2rem, 2.6vw, 2.85rem) !important;
+  line-height: 1.12 !important;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [data-presentation-metric-unit] {
+  font-size: 1rem !important;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [data-presentation-metric-context] {
+  font-size: 0.92rem !important;
+  margin-top: 0.65rem !important;
+}
+
+.presentation-stage-active [data-presentation-stage="kpi"] [aria-label*="stream"],
+.presentation-stage-active [data-presentation-stage="kpi"] [aria-label*="Stream"] {
+  transform: scale(1.01);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presentation-stage-active [data-presentation-scene][data-presentation-focused="true"] {
+    animation: none;
+  }
 }

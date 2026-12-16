@@ -36,3 +36,35 @@ test('Finance refresh publishes Summary and Cash Cost together and ignores stale
     ;(globalThis as any).$fetch = originalFetch
   }
 })
+
+test('July Revenue and marquee share one January–July Summary without replacing the November dashboard', async () => {
+  const originalFetch = (globalThis as any).$fetch
+  const requests: Array<{ endpoint: string; query: Record<string, string> }> = []
+  const november = { data: { payload: {} }, meta: { reportingPeriod: { month: 11 } } }
+  const july = { data: { payload: { profitComposition: { totalReal: 425 } } }, meta: { reportingPeriod: { month: 7 } } }
+  ;(globalThis as any).$fetch = async (endpoint: string, { query }: { query: Record<string, string> }) => {
+    requests.push({ endpoint, query })
+    return query.period === '7' ? july : november
+  }
+  const scope = effectScope()
+  try {
+    const filters = ref({ ...DEFAULT_FINANCE_FILTERS, commodity: 'karet' as const, estate: 'EST01' })
+    const dashboard = scope.run(() => useFinanceDashboard(filters))!
+    await dashboard.refreshDashboard()
+    await dashboard.fetchJulySummary()
+    assert.equal(dashboard.summary.value?.meta.reportingPeriod.month, 11)
+    assert.equal(dashboard.julySummary.value?.data.payload.profitComposition.totalReal, 425)
+    assert.deepEqual(requests[2], {
+      endpoint: '/api/v1/dashboard/finance/summary',
+      query: { period: '7', rangeStart: '1', rangeEnd: '7', commodity: 'karet', estate: 'EST01', basis: 'cumulative', comparison: 'rkap', source: 'google-sheets' },
+    })
+    filters.value = { ...filters.value, period: 7, rangeStart: 1, rangeEnd: 7 }
+    await dashboard.refreshDashboard()
+    await dashboard.fetchJulySummary()
+    assert.equal(requests.length, 5)
+    assert.equal(dashboard.julySummary.value, dashboard.summary.value)
+  } finally {
+    scope.stop()
+    ;(globalThis as any).$fetch = originalFetch
+  }
+})

@@ -5,7 +5,7 @@ import { useState } from '#imports'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { PieChart02Icon } from '@hugeicons/core-free-icons'
 import FncSummaryEstateTrend from './FncSummaryEstateTrend.vue'
-import type { FinanceCashCostData, FinanceCommodity, FinancePeriodMeta, FinanceSummaryData } from '../../../../shared/api/finance.ts'
+import type { FinanceCashCostData, FinanceCommodity, FinancePeriodMeta, FinanceSummaryResponse } from '../../../../shared/api/finance.ts'
 import {
   buildContributionModel, contributionSegments, preferredSubset,
   regionalReconciliation, ESTATE_SEEDS, type ContributionColorRegistry, type ContributionMode, type ContributionSubset,
@@ -15,7 +15,8 @@ import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/fo
 import { financeRangeLabel } from '~/utils/financeRangeLabel'
 
 const props = defineProps<{
-  data: FinanceSummaryData
+  revenue: FinanceSummaryResponse | null
+  revenueError?: string | null
   meta?: FinancePeriodMeta
   costData?: FinanceCashCostData | null
   costError?: string | null
@@ -44,10 +45,13 @@ onMounted(() => {
 })
 onUnmounted(() => motionQuery?.removeEventListener('change', onMotionChange))
 
-const periodLabel = computed(() => financeRangeLabel(props.meta))
+const activePeriod = computed(() => mode.value === 'profit' ? props.revenue?.meta.reportingPeriod : props.meta)
+const periodLabel = computed(() => mode.value === 'profit' && !activePeriod.value
+  ? 'Januari–Juli'
+  : financeRangeLabel(activePeriod.value))
 const model = computed(() => buildContributionModel(
-  mode.value, props.data, props.costData, props.meta?.selectedCommodity ?? 'all',
-  props.meta ? !props.meta.completeness.unavailableMonths.includes(props.meta.month) : true,
+  mode.value, props.revenue?.data.payload ?? null, props.costData, props.meta?.selectedCommodity ?? 'all',
+  activePeriod.value ? !activePeriod.value.completeness.unavailableMonths.includes(activePeriod.value.month) : false,
   toRaw(colorRegistry.value),
 ))
 const selectedCommodity = computed(() => model.value.commodities.find((item) => item.id === selectedCommodityId.value) ?? null)
@@ -154,6 +158,9 @@ const profileRows = computed(() => profileCommodity.value
       negative: item.real! < 0, rkap: item.rkap,
     })))
 const emptyMessage = computed(() => {
+  if (mode.value === 'profit' && !props.revenue) {
+    return props.revenueError ? 'Data Revenue Januari–Juli gagal dimuat.' : 'Memuat data Revenue Januari–Juli…'
+  }
   if (mode.value === 'cost' && props.costError) return props.costError
   if (model.value.state === 'unavailable') return `${model.value.metricName} REAL belum tersedia untuk ${periodLabel.value}.`
   if (level.value === 'estate' && !selectedCommodity.value) return 'Rincian komoditas belum tersedia.'
@@ -242,6 +249,19 @@ function openEstateDetail() {
   selectedEstateId.value = first?.id ?? null
   level.value = 'estate'
 }
+function setPresentationMode(index: 0 | 1) {
+  mode.value = index === 0 ? 'profit' : 'cost'
+}
+function setPresentationDetail(index: number | null) {
+  if (!index) return backToRegional()
+  const commodity = [...validCommodities.value]
+    .filter(item => item.estates.some(estate => estate.real !== null))
+    .sort((first, second) => Math.abs(second.real!) - Math.abs(first.real!))[0]
+  if (!commodity) return
+  selectCommodity(commodity.id)
+  if (index === 2) openEstateDetail()
+}
+defineExpose({ setPresentationMode, setPresentationDetail })
 function selectEstate(id: string) {
   const estate = selectedCommodity.value?.estates.find((item) => item.id === id)
   if (!estate) return
@@ -263,7 +283,10 @@ function handleChartClick(params: { data?: unknown }) {
   if (!data || typeof data !== 'object' || !('commodityId' in data) || typeof data.commodityId !== 'string') return
   const commodity = model.value.commodities.find((item) => item.id === data.commodityId)
   if (!commodity) return
-  if (level.value === 'commodity') selectCommodity(commodity.id)
+  if (level.value === 'commodity') {
+    selectCommodity(commodity.id)
+    if (commodity.estates.some(estate => estate.real !== null)) openEstateDetail()
+  }
   else if ('estateId' in data && typeof data.estateId === 'string') selectEstate(data.estateId)
 }
 const option = computed(() => ({
@@ -307,11 +330,11 @@ const option = computed(() => ({
       </div>
     </div>
 
-    <div class="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,1.05fr)_minmax(350px,1.05fr)] xl:items-center">
+    <div class="finance-contribution-grid mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,1.05fr)_minmax(350px,1.05fr)] xl:items-center">
       <div class="min-w-0 self-stretch">
         <h3 class="text-xs font-extrabold text-slate-700">{{ level === 'commodity' ? 'Kontribusi Komoditas' : `Kontribusi Kebun${mode === 'cost' ? ' dan Penyesuaian' : ''} · ${selectedCommodity?.name ?? ''}` }}</h3>
         <Transition name="context-fade" mode="out-in">
-          <div :key="`${mode}-${level}-${selectedCommodityId ?? 'regional'}`" class="mt-2 max-h-[350px] overflow-auto px-0 py-2">
+          <div data-presentation-rows :key="`${mode}-${level}-${selectedCommodityId ?? 'regional'}`" class="mt-2 max-h-[350px] overflow-auto px-0 py-2">
             <table class="w-full table-fixed text-center text-[11px]">
               <colgroup>
                 <col :style="{ width: hasRkap ? '30%' : '36%' }">
@@ -355,7 +378,7 @@ const option = computed(() => ({
           <span v-else tabindex="0" class="ml-1 rounded-full px-1 text-slate-400 focus-visible:outline-2 focus-visible:outline-orange-500"
             :title="regionalReconciliation(model, periodLabel)" :aria-label="regionalReconciliation(model, periodLabel)">ⓘ</span>
         </nav>
-        <div class="relative mx-auto size-[290px] min-w-0 sm:size-[330px] xl:size-[350px]"
+        <div class="finance-contribution-chart relative mx-auto size-[290px] max-w-full min-w-0 sm:size-[330px] xl:size-[350px]"
           role="img" :aria-label="`Donut ${model.metricName}, ${centerName}, total bersih ${formatRupiahFull(centerTotal)}. Rincian tersedia pada tabel.`">
           <VChart :option="option" autoresize class="size-full" @click="handleChartClick" />
           <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -363,7 +386,7 @@ const option = computed(() => ({
             <span class="mt-0.5 max-w-[108px] text-[9px] leading-tight text-slate-500">{{ model.metricName }} REAL</span>
             <strong class="mt-1 max-w-[116px] text-balance text-sm font-extrabold leading-tight tabular-nums" :class="centerTotal !== null && centerTotal < 0 ? 'text-rose-700' : 'text-slate-900'"
               :title="level === 'commodity' ? regionalReconciliation(model, periodLabel) : formatRupiahFull(centerTotal)">{{ formatRupiahCompact(centerTotal) }}</strong>
-            <span class="mt-1 text-[9px] font-semibold text-slate-500">Bersih · {{ props.meta?.monthName ?? 'Periode aktif' }}</span>
+            <span class="mt-1 text-[9px] font-semibold text-slate-500">Bersih · {{ activePeriod?.monthName ?? (mode === 'profit' ? 'Juli' : 'Periode aktif') }}</span>
           </div>
         </div>
         <p v-if="segments.length" class="mt-0.5 text-[11px] font-semibold text-slate-600">{{ level === 'commodity' ? 'Komposisi kontribusi positif' : subsetLabel }}</p>
@@ -376,8 +399,8 @@ const option = computed(() => ({
         </div>
       </div>
 
-      <aside class="h-[480px] min-w-0 self-stretch overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Profil kontribusi">
-          <div class="finance-profile-scroll h-full overflow-y-auto">
+      <aside class="finance-contribution-profile h-[480px] min-w-0 self-stretch overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Profil kontribusi">
+        <div data-presentation-rows class="finance-profile-scroll h-full overflow-y-auto">
           <template v-if="profileCommodity">
             <div class="finance-profile-hero px-4 pb-9 pt-5 text-white" :class="profileEstate ? 'text-center' : ''"
               :style="{ background: `radial-gradient(circle 105px at 50% 43%, rgb(255 255 255 / 0.25), transparent 100%), linear-gradient(135deg, ${profileColor}, color-mix(in srgb, ${profileColor} 66%, #302520))` }">
@@ -415,8 +438,8 @@ const option = computed(() => ({
               <p v-else-if="mode === 'profit' && profileEstate.rkapStatus === 'partial'" class="mb-3 text-[10px] text-amber-700">
                 RKAP parsial pada rentang ini; variance tidak dihitung.
               </p>
-              <FncSummaryEstateTrend :points="profileEstate.monthlyTrend" :cutoff="props.meta?.month ?? 10"
-                :year="props.meta?.year ?? 2026" :real-color="trendRealColor" :rkap-color="trendRkapColor" />
+              <FncSummaryEstateTrend :points="profileEstate.monthlyTrend" :cutoff="activePeriod?.month ?? 10"
+                :year="activePeriod?.year ?? 2026" :real-color="trendRealColor" :rkap-color="trendRkapColor" />
             </div>
           </template>
           <div v-else>

@@ -134,6 +134,10 @@ const metricPillStyles: Record<string, { dot: string; text: string; bg: string; 
     :icon="Blockchain04Icon"
     icon-tone="emerald"
   >
+    <template #actions>
+      <slot name="actions" />
+    </template>
+
     <!-- Combined 4-Series Chart Container -->
     <div class="h-[360px] w-full">
       <ClientOnly>

@@ -499,7 +499,7 @@ const columns: Array<{
       </div>
 
       <!-- DATA TABLE -->
-      <div v-else class="overflow-x-auto">
+      <div data-presentation-rows v-else class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b border-slate-200 bg-slate-50/40">
@@ -605,6 +605,7 @@ const columns: Array<{
             type="button"
             class="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300 cursor-pointer"
             :disabled="currentPage === totalPages"
+            data-presentation-next
             @click="currentPage++"
           >
             <span>Next</span>

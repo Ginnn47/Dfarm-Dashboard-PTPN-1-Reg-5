@@ -332,9 +332,9 @@ function gaugeOption(item: RatioItem) {
 </script>
 
 <template>
-  <section class="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6" aria-labelledby="finance-ratio-title">
-    <div class="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-center">
-      <div class="flex items-start gap-3">
+  <section class="finance-ratio-card rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6" aria-labelledby="finance-ratio-title">
+    <div class="finance-ratio-layout grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-center">
+      <div class="finance-ratio-heading flex items-start gap-3">
         <HugeiconsIcon :icon="PercentCircleIcon" :size="30" :stroke-width="2" class="shrink-0 text-[#FF6900]" aria-hidden="true" />
         <div>
           <h2 id="finance-ratio-title" class="text-lg font-extrabold tracking-tight text-slate-900">
@@ -343,13 +343,10 @@ function gaugeOption(item: RatioItem) {
           <p class="mt-1 text-xs leading-5 text-slate-400">
             Serapan Cash Cost LM13 serta rasio biaya dan laba terhadap Penjualan Bersih.
           </p>
-          <p v-for="warning in props.data.sourceWarnings" :key="warning" class="mt-2 text-[10px] leading-4 text-amber-700">
-            {{ warning }}
-          </p>
         </div>
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="finance-ratio-grid grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <article
           v-for="(item, index) in ratios"
           :key="item.label"
@@ -358,10 +355,10 @@ function gaugeOption(item: RatioItem) {
           :aria-describedby="`finance-ratio-tooltip-${index}`"
           tabindex="0"
         >
-          <h3 class="min-h-5 text-[11px] font-bold text-slate-600">{{ item.label }}</h3>
-          <div class="relative mx-auto mt-1 h-[132px] w-full max-w-[200px]">
+          <h3 class="finance-ratio-label min-h-5 text-[11px] font-bold text-slate-600">{{ item.label }}</h3>
+          <div class="finance-ratio-gauge relative mx-auto mt-1 h-[132px] w-full max-w-[200px]">
             <VChart :option="gaugeOption(item)" autoresize class="absolute inset-0 h-full w-full" />
-            <strong class="pointer-events-none absolute inset-x-0 bottom-5 text-2xl font-extrabold tabular-nums text-slate-800">
+            <strong class="finance-ratio-value pointer-events-none absolute inset-x-0 bottom-5 text-2xl font-extrabold tabular-nums text-slate-800">
               {{ formatPercent(item.metric.real) }}
             </strong>
           </div>
@@ -369,8 +366,9 @@ function gaugeOption(item: RatioItem) {
           <p v-else-if="item.metric.real > 100" class="-mt-3 text-[10px] font-semibold text-slate-500">Di atas skala</p>
           <p v-else-if="item.metric.real < 0" class="-mt-3 text-[10px] font-semibold text-slate-500">Di bawah skala</p>
           <p v-if="item.metric.availability?.isFallback" class="mt-1 text-[10px] font-semibold text-slate-500">Data terakhir valid: {{ effectivePeriod(item) }}<span v-if="item.metric.availability.isPartial"> · cakupan parsial</span></p>
-          <p class="mt-1 text-[10px] font-semibold tabular-nums text-slate-500">{{ item.absorption ? 'Patokan RKAP 100%' : `vs. RKAP ${formatPercent(benchmark(item))}` }}</p>
+          <p v-if="benchmark(item) !== null" class="mt-1 text-[10px] font-semibold tabular-nums text-slate-500">{{ item.absorption ? 'Patokan RKAP 100%' : `vs. RKAP ${formatPercent(benchmark(item))}` }}</p>
           <p
+            v-if="item.metric.deltaPp !== null"
             class="mt-0.5 min-h-4 text-[10px] font-bold tabular-nums"
             :class="tone(item) === 'good' ? 'text-emerald-600' : tone(item) === 'bad' ? 'text-rose-600' : 'text-slate-500'"
           >
@@ -385,7 +383,7 @@ function gaugeOption(item: RatioItem) {
             :id="`finance-ratio-tooltip-${index}`"
             role="tooltip"
             :class="[
-              'pointer-events-none absolute bottom-full z-40 mb-3 hidden w-[min(360px,calc(100vw-2rem))] rounded-2xl border border-orange-100 bg-white p-4 text-left shadow-[0_20px_55px_-20px_rgba(124,45,18,0.28)] group-hover:block group-focus-within:block sm:p-5',
+              'finance-ratio-tooltip pointer-events-none absolute bottom-full z-40 mb-3 hidden w-[min(360px,calc(100vw-2rem))] rounded-2xl border border-orange-100 bg-white p-4 text-left shadow-[0_20px_55px_-20px_rgba(124,45,18,0.28)] group-hover:block group-focus-within:block sm:p-5',
               tooltipPositionClass(index),
             ]"
           >

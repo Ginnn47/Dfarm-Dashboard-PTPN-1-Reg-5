@@ -125,7 +125,7 @@ const option = computed(() => {
       <div class="rounded-xl bg-rose-50 px-3 py-2 text-[11px] text-rose-800"><strong class="block text-xs">↑ Melebihi RKAP</strong>Biaya Realisasi lebih tinggi dari anggaran</div>
     </div>
     <div ref="chartHost" class="mt-4 min-w-0">
-      <VChart v-if="rows.length && chartWidth > 0" :option="option" autoresize class="w-full" :style="{ height: chartWidth < 640 ? '500px' : '560px', width: '100%' }" />
+      <VChart v-if="rows.length && chartWidth > 0" :option="option" autoresize class="finance-variance-chart w-full" :style="{ height: chartWidth < 640 ? '500px' : '560px', width: '100%' }" />
       <div v-else-if="rows.length" class="h-[500px] w-full sm:h-[560px]" aria-busy="true" />
       <div v-else class="flex h-48 items-center justify-center rounded-xl bg-slate-50 px-4 text-center text-sm text-slate-500">Belum ada pasangan REAL dan RKAP yang dapat dibandingkan untuk filter ini.</div>
     </div>

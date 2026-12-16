@@ -89,6 +89,7 @@ export const APPROVED_FINANCE_EVA_PRIMARY_SHEETS: Record<string, { sheetName: st
   formatEva: { sheetName: 'FORMAT EVA', defaultRange: 'A1:I95' },
   formatEvaSept: { sheetName: 'FORMAT EVA SEPT', defaultRange: 'A1:I95' },
   formatEvaOkt: { sheetName: 'FORMAT EVA OKT', defaultRange: 'A1:I95' },
+  formatEvaNov: { sheetName: 'FORMAT EVA NOV', defaultRange: 'A1:G63' },
   // The live ledger has 22 estate blocks through row 859; profit rows are
   // below the first 100 rows previously fetched for Net Sales alone.
   realSd: { sheetName: 'REAL SD', defaultRange: 'A1:DL1000' },
@@ -300,7 +301,9 @@ export function getFinanceGoogleSourceConfig(
   // The primary sheets are required by combineEvaData even when optional
   // commodity-detail sheets are supplied through the environment override.
   for (const approved of Object.values(APPROVED_FINANCE_EVA_PRIMARY_SHEETS)) {
-    const range = evaOverrideMap.get(approved.sheetName) || approved.defaultRange
+    const range = approved.sheetName === 'FORMAT EVA NOV'
+      ? approved.defaultRange
+      : evaOverrideMap.get(approved.sheetName) || approved.defaultRange
     parseA1Range(range)
     evaSheets.push({
       workbook: 'eva',

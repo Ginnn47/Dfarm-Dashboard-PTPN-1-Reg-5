@@ -52,7 +52,7 @@ function formatTapper(val: number | null): string {
     </div>
 
     <!-- Table Container -->
-    <div class="flex-1 overflow-x-auto overflow-y-auto">
+    <div data-presentation-rows class="flex-1 overflow-x-auto overflow-y-auto">
       <table class="w-full text-left text-xs text-slate-600">
         <thead class="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 z-10">
           <tr>

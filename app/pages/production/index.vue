@@ -28,7 +28,8 @@ import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import FilterGlobal, { type FilterChip, type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
 import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
 import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
-import { onMounted, computed, ref } from 'vue'
+import { onMounted, onBeforeUnmount, computed, ref, watch, nextTick } from 'vue'
+import { usePresentationMode } from '~/composables/usePresentationMode'
 import { formatNumberCompact } from '~/utils/formatters'
 import {
   productionMonthOptions,
@@ -207,12 +208,77 @@ function formatCompact(value: number | null | undefined) {
   return formatNumberCompact(value)
 }
 const pageContainer = ref<HTMLElement | null>(null)
+const {
+  isActive: isPresentationActive,
+  isFilterPanelOpen,
+  registerPageBridge,
+} = usePresentationMode()
+
+let unregisterPresentationBridge: (() => void) | null = null
+
+const PRESET_MONTH_BOUNDS: Record<string, [string, string]> = {
+  ytd: ['1', '12'],
+  q1: ['1', '3'],
+  q2: ['4', '6'],
+  q3: ['7', '9'],
+  q4: ['10', '12'],
+  sem1: ['1', '6'],
+  sem2: ['7', '12'],
+}
+
+watch(isFilterPanelOpen, async (open) => {
+  if (!open || !isPresentationActive.value) return
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-presentation-filter-host]')?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start',
+  })
+})
 
 useDashboardEntranceAnimation(pageContainer, {
   isReady: computed(() => !isLoading.value),
 })
 const awaitingMount = ref(true)
-onMounted(() => { awaitingMount.value = false })
+onMounted(() => {
+  awaitingMount.value = false
+  unregisterPresentationBridge = registerPageBridge('production', {
+    getStatus: () => {
+      if (awaitingMount.value || isLoading.value) return 'loading'
+      if (isNotConnected.value || isError.value) return 'error'
+      if (filteredRecords.value.length === 0) return 'empty'
+      return 'ready'
+    },
+    getErrorMessage: () => sourceError.value,
+    setViewMode: async (sceneId, modeIndex) => {
+      if (sceneId === 'P3') estateChartLevel.value = modeIndex === 1 ? 'afdeling' : 'kebun'
+      else if (sceneId === 'P4') comparisonChartLevel.value = modeIndex === 1 ? 'afdeling' : 'kebun'
+      else if (sceneId === 'P5') plantingYearMode.value = modeIndex === 1 ? 'productivity' : 'actual'
+      await nextTick()
+    },
+    applyFilterPreset: (preset) => {
+      const next = { ...filters.value }
+      if (typeof preset.tahun === 'string') next.tahun = preset.tahun
+      if (preset.rentangPreset && PRESET_MONTH_BOUNDS[preset.rentangPreset]) {
+        const [start, end] = PRESET_MONTH_BOUNDS[preset.rentangPreset]!
+        next.bulan = ''
+        next.rentangPreset = preset.rentangPreset as ProductionDashboardFilters['rentangPreset']
+        next.bulanAwal = start
+        next.bulanAkhir = end
+      }
+      filters.value = next
+    },
+    resetFilterState: () => resetProductionFilters(),
+    retryLoad: () => refreshSource(),
+    getActiveFilterSummary: () => {
+      if (!hasProductionFilters.value) return null
+      return productionFilterChips.value.map((chip) => chip.value).join(' · ')
+    },
+  })
+})
+onBeforeUnmount(() => {
+  unregisterPresentationBridge?.()
+  unregisterPresentationBridge = null
+})
 </script>
 
 <template>
@@ -261,26 +327,36 @@ onMounted(() => { awaitingMount.value = false })
 
     <!-- FULL PHASE 2.6 DASHBOARD (RENDERED WHEN SOURCE IS AVAILABLE) -->
     <template v-else>
-      <FilterGlobal data-animate-section :fields="productionFilterFields" :chips="productionFilterChips" :show-reset="hasProductionFilters" :loading="isLoading" tone="emerald"
-        :status-text="`${filteredRecords.length.toLocaleString('id-ID')} Record Detail`"
-        @change="changeProductionFilter" @range-change="changeProductionRange" @remove-chip="removeProductionChip" @reset="resetProductionFilters" />
+      <div
+        v-show="!isPresentationActive || isFilterPanelOpen"
+        data-presentation-ui
+        data-presentation-filter-host
+      >
+        <FilterGlobal data-animate-section :fields="productionFilterFields" :chips="productionFilterChips" :show-reset="hasProductionFilters" :loading="isLoading" tone="emerald"
+          :status-text="`${filteredRecords.length.toLocaleString('id-ID')} Record Detail`"
+          @change="changeProductionFilter" @range-change="changeProductionRange" @remove-chip="removeProductionChip" @reset="resetProductionFilters" />
+      </div>
 
-      <section data-animate-section aria-labelledby="metric-summary">
-        <div class="mb-4 flex items-end justify-between gap-4">
-          <div><p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Ringkasan</p><h2 id="metric-summary" class="mt-1 text-xl font-bold text-slate-900">Kondisi produksi</h2></div>
-          <p class="text-xs font-medium text-slate-500">Rentang: {{ productionRangeLabel }} {{ filters.tahun || '(Semua Tahun)' }}</p>
-        </div>
-        <MetricCardGrid :items="productionKpiItems" aria-label="Production KPI" />
-      </section>
-           <!-- Production Data Stream as passive attention layer -->
-      <section data-animate-section aria-label="Production stream ticker">
-        <DashboardProdProductionDataStream
-          :records="periodRecords"
-          :source-label="activeSourceId === 'google-sheets' ? 'Google Sheets' : 'Development Data'"
-        />
-      </section>
+      <!-- SCENE P1: KPI Grid + Production Data Stream -->
+      <div data-presentation-scene="prod-kpi" data-presentation-stage="kpi" class="space-y-6">
+        <section data-animate-section aria-labelledby="metric-summary">
+          <div class="mb-4 flex items-end justify-between gap-4">
+            <div><p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Ringkasan</p><h2 id="metric-summary" class="mt-1 text-xl font-bold text-slate-900">Kondisi produksi</h2></div>
+            <p class="text-xs font-medium text-slate-500">Rentang: {{ productionRangeLabel }} {{ filters.tahun || '(Semua Tahun)' }}</p>
+          </div>
+          <MetricCardGrid :items="productionKpiItems" aria-label="Production KPI" />
+        </section>
+        <!-- Production Data Stream as passive attention layer -->
+        <section data-animate-section aria-label="Production stream ticker">
+          <DashboardProdProductionDataStream
+            :records="periodRecords"
+            :source-label="activeSourceId === 'google-sheets' ? 'Google Sheets' : 'Development Data'"
+          />
+        </section>
+      </div>
 
-      <section data-animate-section class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_260px]">
+      <!-- SCENE P2: Tren Produksi + Sorotan Analisis -->
+      <section data-animate-section data-presentation-scene="prod-trend" data-presentation-stage="chart" class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_260px]">
         <DashboardReusableChartCard
           title="Tren Produksi"
           :icon="Chart02Icon"
@@ -320,46 +396,51 @@ onMounted(() => { awaitingMount.value = false })
         </aside>
       </section>
 
-      <section data-animate-section class="grid gap-6 2xl:grid-cols-2">
-        <!-- Produksi per Kebun / Afdeling dengan Toggle Switch -->
-        <DashboardReusableChartCard
-          :title="estateChartTitle"
-          :icon="City02Icon"
-          :description="estateChartDescription"
-          :state="currentEstateChartData.length ? 'populated' : 'empty'"
-          :footer="estateChartFooter"
-        >
-          <template #actions>
-            <DashboardReusableViewLevelToggle v-model="estateChartLevel" />
-          </template>
-          <DashboardProdProductionByEstateChart
-            :data="currentEstateChartData"
-            :view-level="estateChartLevel"
-            :max-items="5"
-          />
-        </DashboardReusableChartCard>
+      <section data-animate-section data-presentation-scene-group class="grid gap-6 2xl:grid-cols-2">
+        <!-- SCENE P3: Produksi per Kebun / Afdeling -->
+        <div data-presentation-scene="prod-estate" data-presentation-stage="chart" class="min-w-0">
+          <DashboardReusableChartCard
+            :title="estateChartTitle"
+            :icon="City02Icon"
+            :description="estateChartDescription"
+            :state="currentEstateChartData.length ? 'populated' : 'empty'"
+            :footer="estateChartFooter"
+          >
+            <template #actions>
+              <DashboardReusableViewLevelToggle v-model="estateChartLevel" />
+            </template>
+            <DashboardProdProductionByEstateChart
+              :data="currentEstateChartData"
+              :view-level="estateChartLevel"
+              :max-items="5"
+            />
+          </DashboardReusableChartCard>
+        </div>
 
-        <DashboardReusableChartCard
-          :title="comparisonChartTitle"
-          :icon="AutoConversationsIcon"
-          :description="comparisonChartDescription"
-          :state="currentComparisonChartData.length ? 'populated' : 'empty'"
-          :footer="comparisonChartFooter"
-        >
-          <template #actions>
-            <DashboardReusableViewLevelToggle v-model="comparisonChartLevel" />
-          </template>
-          <DashboardProdProductionActualVsRKAPChart
-            v-if="comparisonAvailable"
-            :data="currentComparisonChartData"
-            :view-level="comparisonChartLevel"
-            :max-items="7"
-          />
-        </DashboardReusableChartCard>
+        <!-- SCENE P4: Realisasi vs RKAP -->
+        <div data-presentation-scene="prod-rkap" data-presentation-stage="chart" class="min-w-0">
+          <DashboardReusableChartCard
+            :title="comparisonChartTitle"
+            :icon="AutoConversationsIcon"
+            :description="comparisonChartDescription"
+            :state="currentComparisonChartData.length ? 'populated' : 'empty'"
+            :footer="comparisonChartFooter"
+          >
+            <template #actions>
+              <DashboardReusableViewLevelToggle v-model="comparisonChartLevel" />
+            </template>
+            <DashboardProdProductionActualVsRKAPChart
+              v-if="comparisonAvailable"
+              :data="currentComparisonChartData"
+              :view-level="comparisonChartLevel"
+              :max-items="7"
+            />
+          </DashboardReusableChartCard>
+        </div>
       </section>
 
-      <!-- Produksi berdasarkan Tahun Tanam (Layered Shadow Bar) -->
-      <section data-animate-section>
+      <!-- SCENE P5: Produksi berdasarkan Tahun Tanam -->
+      <section data-animate-section data-presentation-scene="prod-planting-year" data-presentation-stage="chart">
         <DashboardReusableChartCard
           title="Produksi berdasarkan Tahun Tanam"
           :icon="Calendar03Icon"
@@ -395,7 +476,7 @@ onMounted(() => { awaitingMount.value = false })
         </DashboardReusableChartCard>
       </section>
 
-      <section data-animate-section>
+      <section data-animate-section data-presentation-scene="prod-table" data-presentation-stage="detail">
         <div class="mb-4"><p class="text-xs font-bold uppercase tracking-[0.14em] text-sky-700">Detail</p><h2 class="mt-1 text-xl font-bold text-slate-900">Detail Produksi</h2></div>
         <DashboardReusableChartCard title="Detail kebun dan tahun tanam" :icon="DatabaseSearchIcon" :description="tableDescription" :state="periodRecords.length ? 'populated' : 'empty'" :footer="activeSourceMeta.sheet ? `Source sheet: ${activeSourceMeta.sheet}` : activeSourceMeta.name">
           <DashboardProdProductionTable :data="periodRecords" :page-size="12" />

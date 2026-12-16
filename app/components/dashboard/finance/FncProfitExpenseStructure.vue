@@ -8,6 +8,10 @@ import { financeRangeLabel } from '~/utils/financeRangeLabel'
 
 const props = defineProps<{ data: FinanceProfitLossData; meta?: FinancePeriodMeta }>()
 const basis = ref<'real' | 'rkap'>('real')
+function setPresentationMode(index: 0 | 1) {
+  basis.value = index === 0 ? 'real' : 'rkap'
+}
+defineExpose({ setPresentationMode })
 const colors = ['#cd001a','#79c300', '#61007d', '#f2cd00','#1961ae']
 const reducedMotion = ref(false)
 const barsRevealed = ref(false)
@@ -138,7 +142,7 @@ function detail(row: typeof rows.value[number]) {
       </div>
     </header>
 
-    <div v-if="hasData" class="mt-4 space-y-5">
+    <div v-if="hasData" data-presentation-rows class="mt-4 space-y-5">
       <div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
           <span>Proporsi 100% terhadap total beban {{ basis.toUpperCase() }}</span>

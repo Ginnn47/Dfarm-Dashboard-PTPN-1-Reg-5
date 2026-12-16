@@ -178,7 +178,7 @@ const chartOptions = computed(() => charts.value.map(chartOption))
 </script>
 
 <template>
-  <div class="grid h-[600px] min-w-0 grid-rows-2 gap-4 lg:h-full">
+  <div class="finance-monthly-charts grid h-[600px] min-w-0 grid-rows-2 gap-4 lg:h-full">
     <div v-for="(chart, index) in charts" :key="index" class="flex min-h-0 min-w-0 flex-col">
       <div class="flex min-h-12 shrink-0 flex-col items-end justify-center pr-3 text-right">
         <h3 class="max-w-full text-xs font-extrabold leading-tight text-slate-800 sm:text-sm">{{ chart.title }}</h3>

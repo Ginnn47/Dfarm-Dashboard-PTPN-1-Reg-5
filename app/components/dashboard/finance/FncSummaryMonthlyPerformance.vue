@@ -16,6 +16,12 @@ const props = defineProps<{
 }>()
 
 const mode = ref<'profit' | 'cost'>('cost')
+
+function setPresentationMode(modeIndex: 0 | 1) {
+  mode.value = modeIndex === 1 ? 'profit' : 'cost'
+}
+
+defineExpose({ setPresentationMode })
 </script>
 
 <template>
@@ -40,7 +46,7 @@ const mode = ref<'profit' | 'cost'>('cost')
         <span class="hidden rounded-lg bg-slate-100 px-3 py-2 text-[10px] font-bold text-slate-500 sm:inline-flex">{{ mode === 'profit' ? 'YTD per cut-off' : 'Bulanan' }} · {{ financeRangeLabel(props.meta) }}</span>
       </div>
     </header>
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(390px,42%)_minmax(0,1fr)]">
+    <div class="finance-monthly-grid grid grid-cols-[minmax(0,1fr)] gap-6 p-5 sm:p-6 lg:auto-rows-[var(--finance-monthly-height,640px)] lg:grid-cols-[minmax(390px,42%)_minmax(0,1fr)]">
       <FncSummaryVirtualMarquee :estates="props.marqueeEstates" :error="props.marqueeError" />
       <FncSummaryMonthlyBarChart :data="props.data" :meta="props.meta" :mode="mode" />
     </div>

@@ -386,6 +386,7 @@ export interface EvaProfitCutoff {
   status: FinanceDataStatus
   /** Validity of Gross Profit alone; status retains the original combined P&L validation. */
   grossProfitStatus?: FinanceDataStatus
+  regionalReal?: Pick<EvaProfitEstateValue, 'grossProfit' | 'profitBeforeTax'>
   records: EvaProfitEstateValue[]
   warnings?: string[]
   grossProfitWarnings?: string[]
@@ -613,9 +614,12 @@ function snapshotCommodity(heading: string): FinanceCommodity | null {
   return evaCommodityFromSheetName(heading)
 }
 
-/** Snapshot D/F are REAL, using the unit declared in each section; C is matching TM area. */
-export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: string): EvaProfitCutoff[] {
-  const expectedMonth = sheetName === 'FORMAT EVA' ? 8 : sheetName === 'FORMAT EVA SEPT' ? 9 : sheetName === 'FORMAT EVA OKT' ? 10 : 0
+export function parseEvaProfitSnapshotCutoffs(
+  grid: unknown[][], sheetName: string, septemberGrid?: unknown[][],
+): EvaProfitCutoff[] {
+  const isNovember = sheetName === 'FORMAT EVA NOV'
+  const expectedMonth = isNovember ? 11 : sheetName === 'FORMAT EVA' ? 8 : sheetName === 'FORMAT EVA SEPT' ? 9 : sheetName === 'FORMAT EVA OKT' ? 10 : 0
+  const pbtColumn = isNovember ? 4 : 5
   const unitPattern = expectedMonth === 8 ? /RP\.?\s*0{3}\b/i : /RP\.?\s*JUTA/i
   const multiplier = expectedMonth === 8 ? 1_000 : 1_000_000
   if (!expectedMonth || normalizeMonthName(getLm13CellString(grid[0], 0)) !== expectedMonth
@@ -627,6 +631,7 @@ export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: stri
   const seen = new Set<string>()
   const partial = new Set<FinanceCommodity>()
   const grossPartial = new Set<FinanceCommodity>()
+  const subtotals = new Map<FinanceCommodity, unknown[]>()
   let commodity: FinanceCommodity | null = null
   for (let rowIndex = 0; rowIndex < grid.length; rowIndex++) {
     const row = grid[rowIndex] || []
@@ -636,10 +641,18 @@ export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: stri
       const unitHeader = getLm13CellString(grid[rowIndex + 1], 3)
       const areaHeader = getLm13CellString(grid[rowIndex + 1], 2)
       const grossHeader = getLm13CellString(grid[rowIndex + 2], 3)
-      const pbtHeader = getLm13CellString(grid[rowIndex + 2], 5)
+      const pbtHeader = getLm13CellString(grid[rowIndex + 2], pbtColumn)
       commodity = candidate && unitPattern.test(unitHeader)
         && /LUAS\s*TM/i.test(areaHeader) && /KOTOR/i.test(grossHeader) ? candidate : null
-      if (commodity && !/SEBELUM\s+PAJAK/i.test(pbtHeader)) partial.add(commodity)
+      if (commodity && !/SEBELUM\s+PAJAK/i.test(pbtHeader)) {
+        if (isNovember) commodity = null
+        else partial.add(commodity)
+      }
+      continue
+    }
+    if (isNovember && commodity && /^REGIONAL\s*5$/i.test(first)) {
+      subtotals.set(commodity, row)
+      commodity = null
       continue
     }
     if (!commodity || !/^\d+$/.test(first)) continue
@@ -647,19 +660,59 @@ export function parseEvaProfitSnapshotCutoffs(grid: unknown[][], sheetName: stri
     if (!name || /REGIONAL\s*5|RAKYAT/i.test(name)) continue
     const estate = resolveEvaEstateInfo(name)
     const key = `${commodity}|${name.trim().toUpperCase()}`
-    if (seen.has(key)) { partial.add(commodity); continue }
+    if (seen.has(key)) {
+      partial.add(commodity)
+      if (isNovember) grossPartial.add(commodity)
+      continue
+    }
     seen.add(key)
     const area = parseLm13Number(getLm13Cell(row, 2)).value
     const grossProfit = profitFromSource(getLm13Cell(row, 3), multiplier)
-    const profitBeforeTax = profitFromSource(getLm13Cell(row, 5), multiplier)
+    const profitBeforeTax = profitFromSource(getLm13Cell(row, pbtColumn), multiplier)
     if (grossProfit === null) grossPartial.add(commodity)
-    if (grossProfit === null || profitBeforeTax === null) partial.add(commodity)
+    if ((!isNovember && grossProfit === null) || profitBeforeTax === null) partial.add(commodity)
     const list = byCommodity.get(commodity) ?? []
     list.push({ estateCode: estate.code, estateName: name, grossProfit, profitBeforeTax, areaHa: area !== null && area > 0 ? area : null })
     byCommodity.set(commodity, list)
   }
+  const baseline = isNovember && septemberGrid ? parseEvaProfitSnapshotCutoffs(septemberGrid, 'FORMAT EVA SEPT') : []
   return PROFIT_COMMODITIES.map((commodity) => {
     const records = byCommodity.get(commodity) ?? []
+    if (isNovember) {
+      const expected = baseline.find(item => item.commodity === commodity)?.records ?? []
+      const identities = (rows: EvaProfitEstateValue[]) => rows.map(row => row.estateName.trim().toUpperCase()).sort().join('|')
+      const coverageOk = expected.length > 0 && identities(expected) === identities(records)
+      const subtotal = subtotals.get(commodity)
+      const regionalReal = {
+        grossProfit: profitFromSource(getLm13Cell(subtotal, 3), multiplier),
+        profitBeforeTax: profitFromSource(getLm13Cell(subtotal, pbtColumn), multiplier),
+      }
+      const hasAdjustment = (['grossProfit', 'profitBeforeTax'] as const).some(metric => {
+        const total = regionalReal[metric]
+        return coverageOk && total !== null && records.every(record => record[metric] !== null)
+          && Math.abs(records.reduce((sum, record) => sum + record[metric]!, 0) - total) > Math.ceil((records.length + 1) / 2)
+      })
+      const grossOk = coverageOk && !grossPartial.has(commodity)
+      const pbtOk = coverageOk && !partial.has(commodity)
+      const warnings = [
+        ...(!coverageOk ? [`EVA November · ${commodity}: cakupan kebun belum cocok dengan September.`] : []),
+        ...(regionalReal.grossProfit === null || regionalReal.profitBeforeTax === null
+          ? [`EVA November · ${commodity}: subtotal Regional 5 belum lengkap.`] : []),
+        ...(hasAdjustment ? [`EVA November · ${commodity}: subtotal Regional 5 mencakup penyesuaian di luar baris kebun.`] : []),
+      ]
+      return {
+        month: expectedMonth, commodity, sourceSheet: sheetName,
+        regionalReal,
+        records: records.map(record => ({
+          ...record,
+          grossProfit: grossOk ? record.grossProfit : null,
+          profitBeforeTax: pbtOk ? record.profitBeforeTax : null,
+        })),
+        status: pbtOk ? 'complete' : records.length ? 'partial' : 'unavailable',
+        grossProfitStatus: grossOk ? 'complete' : records.length ? 'partial' : 'unavailable',
+        warnings, grossProfitWarnings: warnings,
+      }
+    }
     return {
       month: expectedMonth, commodity, sourceSheet: sheetName, records,
       status: !records.length ? 'unavailable' : partial.has(commodity) ? 'partial' : 'complete',

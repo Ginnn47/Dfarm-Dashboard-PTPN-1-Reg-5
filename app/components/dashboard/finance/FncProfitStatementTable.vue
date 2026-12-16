@@ -94,6 +94,18 @@ function showFocusTooltip(row: FinanceStatementNode, event: FocusEvent) {
 function hideFocusTooltip() {
   if (tooltipTrigger.value === 'focus') { activeTooltip.value = null; tooltipTrigger.value = null }
 }
+
+function setPresentationRow(index: number | null) {
+  if (index === null) {
+    expanded.value = {}
+    return
+  }
+  const parentList = [...parents.value]
+  const targetId = parentList[index]
+  expanded.value = targetId ? { [targetId]: true } : {}
+}
+
+defineExpose({ setPresentationRow })
 </script>
 
 <template>
@@ -120,7 +132,7 @@ function hideFocusTooltip() {
       </div>
     </header>
 
-    <div class="overflow-x-auto">
+    <div data-presentation-rows class="overflow-x-auto">
       <table class="w-full min-w-[950px] border-collapse text-[13px] sm:text-sm">
         <colgroup><col class="w-[10%]" /><col class="w-[34%]" /><col class="w-[16%]" /><col class="w-[16%]" /><col class="w-[12%]" /><col class="w-[12%]" /></colgroup>
         <thead class="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-[0.05em] text-slate-500">

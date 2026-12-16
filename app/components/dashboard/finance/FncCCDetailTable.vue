@@ -28,6 +28,13 @@ const varianceTone = (value: number | null) => value === null || !Number.isFinit
 const achievementTone = (value: number | null) => value === null || !Number.isFinite(value)
   ? 'text-slate-400' : value > 100 ? 'text-rose-600' : value < 100 ? 'text-emerald-600' : 'text-slate-600'
 const rowLabel = (item: FinanceCostDetailItem) => item.label.replace('Kary. Staf', 'Karyawan/Staf').replace('Over Head', 'Overhead')
+
+function setPresentationTab(index: number | null) {
+  const target = index === null ? tabs[0] : tabs[index]
+  activeKey.value = target ? target.key : 'plantCost'
+}
+
+defineExpose({ setPresentationTab })
 </script>
 
 <template>
@@ -53,7 +60,7 @@ const rowLabel = (item: FinanceCostDetailItem) => item.label.replace('Kary. Staf
     </div>
 
     <div class="mt-4 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(260px,.9fr)]">
-      <div id="cash-cost-detail-panel" role="tabpanel" class="min-w-0 overflow-x-auto" :aria-label="activeTab.label">
+      <div data-presentation-rows id="cash-cost-detail-panel" role="tabpanel" class="min-w-0 overflow-x-auto" :aria-label="activeTab.label">
         <table class="w-full min-w-[610px] border-collapse text-left text-[11px]">
           <thead><tr class="border-b border-slate-200 text-[10px] font-bold text-slate-500">
             <th scope="col" class="w-[36%] px-2 py-3">Uraian Biaya</th>

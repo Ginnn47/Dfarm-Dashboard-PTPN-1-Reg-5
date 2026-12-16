@@ -20,6 +20,12 @@ const props = defineProps<{
 
 const sortMode = ref<RainfallRankingSortMode>('wettest')
 
+function setPresentationMode(modeIndex: 0 | 1) {
+  sortMode.value = modeIndex === 1 ? 'driest' : 'wettest'
+}
+
+defineExpose({ setPresentationMode })
+
 const sortTabs: Array<{ key: RainfallRankingSortMode; label: string }> = [
   { key: 'wettest', label: 'Terbasah' },
   { key: 'driest', label: 'Terkering' },

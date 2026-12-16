@@ -80,8 +80,16 @@ export function aggregateProfitCutoff(
   }
   const grossRecords = validRecords(selectedGross, 'grossProfit')
   const pbtRecords = validRecords(selectedPbt, 'profitBeforeTax')
-  const grossProfitReal = grossRecords ? grossRecords.reduce((sum, item) => sum + item.grossProfit!, 0) : null
-  const profitBeforeTaxReal = pbtRecords ? pbtRecords.reduce((sum, item) => sum + item.profitBeforeTax!, 0) : null
+  const grossEstateSum = grossRecords ? grossRecords.reduce((sum, item) => sum + item.grossProfit!, 0) : null
+  const pbtEstateSum = pbtRecords ? pbtRecords.reduce((sum, item) => sum + item.profitBeforeTax!, 0) : null
+  const regionalTotal = (sources: Array<EvaProfitCutoff | undefined>, metric: 'grossProfit' | 'profitBeforeTax', estateSum: number | null) => {
+    if (estateScoped || !sources.some(source => source?.regionalReal)) return estateSum
+    const values = sources.map(source => source?.regionalReal?.[metric])
+    return values.length && values.every((value): value is number => typeof value === 'number' && Number.isFinite(value))
+      ? values.reduce((sum, value) => sum + value, 0) : null
+  }
+  const grossProfitReal = regionalTotal(selectedGross, 'grossProfit', grossEstateSum)
+  const profitBeforeTaxReal = regionalTotal(selectedPbt, 'profitBeforeTax', pbtEstateSum)
   const areaTotal = (records: typeof grossRecords): number | null => {
     if (!records) return null
     let total = 0
@@ -106,8 +114,8 @@ export function aggregateProfitCutoff(
   const pbtArea = areaTotal(pbtRecords)
   return {
     grossProfitReal, profitBeforeTaxReal,
-    grossProfitPerHaReal: grossProfitReal !== null && grossArea !== null ? grossProfitReal / grossArea : null,
-    profitBeforeTaxPerHaReal: profitBeforeTaxReal !== null && pbtArea !== null ? profitBeforeTaxReal / pbtArea : null,
+    grossProfitPerHaReal: grossEstateSum !== null && grossArea !== null ? grossEstateSum / grossArea : null,
+    profitBeforeTaxPerHaReal: pbtEstateSum !== null && pbtArea !== null ? pbtEstateSum / pbtArea : null,
     grossProfitStatus: grossProfitReal === null ? present.length ? 'partial' : 'unavailable'
       : sourceWarnings.length || selectedGross.some((item) => grossProfitCutoffStatus(item) === 'partial') ? 'partial' : 'complete',
     profitStatus: profitBeforeTaxReal === null ? selectedPbt.some(Boolean) ? 'partial' : 'unavailable'

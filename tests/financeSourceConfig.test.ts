@@ -82,18 +82,19 @@ test('Finance Source Config 5: Resolves valid config with default 6 LM13 sheets 
   assert.strictEqual(lm13Names.includes('Sheet4'), false)
 
   // EVA default primary sheets
-  assert.strictEqual(config.evaSheets.length, 5)
+  assert.strictEqual(config.evaSheets.length, 6)
   const evaNames = config.evaSheets.map((s) => s.sheetName)
   assert.strictEqual(evaNames.includes('FORMAT EVA'), true)
   assert.strictEqual(evaNames.includes('FORMAT EVA SEPT'), true)
   assert.strictEqual(evaNames.includes('FORMAT EVA OKT'), true)
+  assert.strictEqual(config.evaSheets.find(sheet => sheet.sheetName === 'FORMAT EVA NOV')?.range, 'A1:G63')
   assert.strictEqual(evaNames.includes('FORMAT EVA OK'), false)
   assert.strictEqual(evaNames.includes('REAL SD'), true)
   assert.strictEqual(evaNames.includes('RKAP'), true)
   assert.strictEqual(config.evaSheets.find((sheet) => sheet.sheetName === 'RKAP')?.range, 'A1:S3138')
 
   // Total sources
-  assert.strictEqual(config.allSources.length, 11)
+  assert.strictEqual(config.allSources.length, 12)
 })
 
 test('Finance Source Config 6: Custom JSON override parses and validates A1 ranges', () => {
@@ -140,8 +141,8 @@ test('Finance Source Config 8: EVA detail overrides retain required primary shee
   })
 
   const evaNames = config.evaSheets.map((sheet) => sheet.sheetName)
-  assert.deepStrictEqual(evaNames.slice(0, 5), Object.values(APPROVED_FINANCE_EVA_PRIMARY_SHEETS).map((sheet) => sheet.sheetName))
-  assert.deepStrictEqual(evaNames.slice(5), ['KARET', 'TEH'])
+  assert.deepStrictEqual(evaNames.slice(0, 6), Object.values(APPROVED_FINANCE_EVA_PRIMARY_SHEETS).map((sheet) => sheet.sheetName))
+  assert.deepStrictEqual(evaNames.slice(6), ['KARET', 'TEH'])
   assert.strictEqual(config.evaSheets.find((sheet) => sheet.sheetName === 'FORMAT EVA')?.isPrimaryMapping, true)
   assert.strictEqual(config.evaSheets.find((sheet) => sheet.sheetName === 'KARET')?.isPrimaryMapping, false)
 })
@@ -171,7 +172,7 @@ test('Finance Source Config 9: blank Nuxt sheet config falls back to environment
       googleSheets: { financeEvaSheetsJson: '' },
     })
 
-    assert.strictEqual(config.evaSheets.length, 6)
+    assert.strictEqual(config.evaSheets.length, 7)
     assert.strictEqual(config.evaSheets.at(-1)?.sheetName, 'KARET')
   } finally {
     if (previous === undefined) delete process.env.NUXT_GOOGLE_SHEETS_FINANCE_EVA_SHEETS_JSON

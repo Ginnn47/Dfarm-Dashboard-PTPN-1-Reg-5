@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { usePresentationMode } from '~/composables/usePresentationMode'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { RefreshIcon, Wallet01Icon } from '@hugeicons/core-free-icons'
+import { Wallet01Icon } from '@hugeicons/core-free-icons'
 import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.vue'
 import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import FilterGlobal, { type FilterField, type FilterChip } from '~/components/dashboard/reusable/FilterGlobal.vue'
@@ -22,6 +23,7 @@ let loadRequestId = 0
 
 const {
   summary,
+  julySummary,
   marqueeEstates,
   marqueeError,
   cashCost,
@@ -30,7 +32,7 @@ const {
   loadingSection,
   summaryError,
   cashCostError,
-  fetchMarquee,
+  fetchJulySummary,
   refreshDashboard,
 } = useFinanceDashboard(selectedFilters)
 
@@ -107,7 +109,7 @@ async function loadSummaryData() {
     if (requestId !== loadRequestId) return
     if (summaryLoaded) {
       appliedFilters.value = { ...selectedFilters.value }
-      void fetchMarquee()
+      void fetchJulySummary()
     }
   } finally {
     if (requestId === loadRequestId) { initialLoading.value = false; refreshing.value = false }
@@ -137,8 +139,104 @@ watch(activeSection, (section) => {
   if (section === 'cash-cost' && !cashCost.value && !refreshing.value) void loadSummaryData()
 })
 
+const summarySectionRef = ref<InstanceType<typeof FinanceSectionSetting> | null>(null)
+const cashCostSectionRef = ref<InstanceType<typeof FinanceSectionSetting> | null>(null)
+const profitLossSectionRef = ref<InstanceType<typeof FinanceSectionSetting> | null>(null)
+
+const {
+  isActive: isPresentationActive,
+  isFilterPanelOpen,
+  registerPageBridge,
+} = usePresentationMode()
+
+let unregisterPresentationBridge: (() => void) | null = null
+
+const FINANCE_PRESET_BOUNDS: Record<string, [number, number]> = {
+  q1: [1, 3],
+  q2: [4, 6],
+  q3: [7, 9],
+  q4: [10, 12],
+  sem1: [1, 6],
+  sem2: [7, 12],
+}
+
+watch(isFilterPanelOpen, async (open) => {
+  if (!open || !isPresentationActive.value) return
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-presentation-filter-host]')?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start',
+  })
+})
+
 onMounted(() => {
   void loadSummaryData()
+  unregisterPresentationBridge = registerPageBridge('finance', {
+    getStatus: () => {
+      if (initialLoading.value || refreshing.value) return 'loading'
+      if (!summary.value && !cashCost.value && (summaryError.value || cashCostError.value)) return 'error'
+      if (!summary.value && !cashCost.value) return 'empty'
+      return 'ready'
+    },
+    getErrorMessage: () => activeError.value?.message ?? summaryError.value?.message ?? cashCostError.value?.message ?? null,
+    setSection: async (sectionId) => {
+      if (sectionId === 'summary' || sectionId === 'cash-cost' || sectionId === 'profit-loss') {
+        activeSection.value = sectionId
+        await nextTick()
+      }
+    },
+    setViewMode: async (sceneId, modeIndex) => {
+      if (activeSection.value === 'cash-cost') {
+        cashCostSectionRef.value?.runPresentationViewMode(sceneId, modeIndex)
+      } else if (activeSection.value === 'profit-loss') {
+        profitLossSectionRef.value?.runPresentationViewMode(sceneId, modeIndex)
+      } else {
+        summarySectionRef.value?.runPresentationViewMode(sceneId, modeIndex)
+      }
+      await nextTick()
+    },
+    runShowcase: async (sceneId, rowIndex) => {
+      if (activeSection.value === 'cash-cost') {
+        cashCostSectionRef.value?.runPresentationShowcase(sceneId, rowIndex)
+      } else if (activeSection.value === 'profit-loss') {
+        profitLossSectionRef.value?.runPresentationShowcase(sceneId, rowIndex)
+      } else {
+        summarySectionRef.value?.runPresentationShowcase(sceneId, rowIndex)
+      }
+      await nextTick()
+    },
+    applyFilterPreset: (preset) => {
+      const next = { ...selectedFilters.value }
+      if (preset.period && preset.period !== 'AUTO') {
+        const p = Number(preset.period)
+        if (Number.isInteger(p) && p >= 1 && p <= defaultCutOffPeriod) {
+          next.period = p
+          next.rangeEnd = Math.min(next.rangeEnd, p)
+        }
+      }
+      if (preset.rangePreset && preset.rangePreset !== 'ytd' && FINANCE_PRESET_BOUNDS[preset.rangePreset]) {
+        const [start, end] = FINANCE_PRESET_BOUNDS[preset.rangePreset]!
+        next.rangePreset = preset.rangePreset as FinanceFilters['rangePreset']
+        next.rangeStart = Math.min(start, next.period)
+        next.rangeEnd = Math.min(end, next.period)
+      }
+      if (preset.commodity && preset.commodity !== 'all') {
+        next.commodity = preset.commodity as FinanceFilters['commodity']
+      }
+      updateFilters(next)
+    },
+    resetFilterState: () => resetFilters(),
+    retryLoad: () => loadSummaryData(),
+    getActiveFilterSummary: () => {
+      if (!hasFinanceFilters.value) return null
+      return financeFilterChips.value.map((chip) => chip.value).join(' · ')
+    },
+  })
+})
+
+onBeforeUnmount(() => {
+  unregisterPresentationBridge?.()
+  unregisterPresentationBridge = null
 })
 </script>
 
@@ -154,20 +252,30 @@ onMounted(() => {
       :source-loading="refreshing || initialLoading" :updated-at="summary?.meta.generatedAt || cashCost?.meta.generatedAt" tone="orange" />
     <DataLoadingState v-if="initialLoading" status="loading" title="Memuat Finance Dashboard" description="Dashboard sedang mengambil data Finance dari Google Sheets melalui backend Nitro." badge-text="Finance API · Memuat data..." />
     <div v-else class="space-y-5">
-    <FilterGlobal :fields="financeFilterFields" :chips="financeFilterChips" :show-reset="hasFinanceFilters" :columns="4" tone="orange" :icon-stroke-width="2" aria-label="Filter Parameter Finance"
-      :status-text="filterStatus" :status-tone="activeError ? 'warning' : 'default'"
-      :status-loading="refreshing" status-loading-text="Menerapkan filter" progress-placement="footer"
-      @change="changeFinanceFilter" @range-change="changeFinanceRange" @remove-chip="removeFinanceChip" @reset="resetFilters" />
-    <FinanceSectionNavigation :model-value="activeSection" @update:model-value="setSection" />
+    <div
+      v-show="!isPresentationActive || isFilterPanelOpen"
+      data-presentation-ui
+      data-presentation-filter-host
+    >
+      <FilterGlobal :fields="financeFilterFields" :chips="financeFilterChips" :show-reset="hasFinanceFilters" :columns="4" tone="orange" :icon-stroke-width="2" aria-label="Filter Parameter Finance"
+        :status-text="filterStatus" :status-tone="activeError ? 'warning' : 'default'"
+        :status-loading="refreshing" status-loading-text="Menerapkan filter" progress-placement="footer"
+        @change="changeFinanceFilter" @range-change="changeFinanceRange" @remove-chip="removeFinanceChip" @reset="resetFilters" />
+    </div>
+    <div data-presentation-hide>
+      <FinanceSectionNavigation :model-value="activeSection" @update:model-value="setSection" />
+    </div>
 
     <div class="relative" :aria-busy="refreshing">
     <div>
     <div v-if="activeSection === 'summary'">
       <FinanceSectionSetting
         v-if="summary?.data.payload"
+        ref="summarySectionRef"
         :view="{
           kind: 'summary', data: summary.data.payload, marqueeEstates, marqueeError,
           meta: summary.meta.reportingPeriod, costData: cashCost?.data.payload,
+          julySummary,
           sunburstCostData: cashCost?.data.payload,
           sunburstCostError,
         }"
@@ -193,7 +301,7 @@ onMounted(() => {
     </div>
 
     <div v-else-if="activeSection === 'cash-cost'">
-      <FinanceSectionSetting v-if="cashCost?.data.payload" :view="{ kind: 'cash-cost', data: cashCost.data.payload, year: cashCost.meta.reportingPeriod.year, basis: cashCost.meta.reportingPeriod.periodBasis, period: cashCost.meta.reportingPeriod }" />
+      <FinanceSectionSetting v-if="cashCost?.data.payload" ref="cashCostSectionRef" :view="{ kind: 'cash-cost', data: cashCost.data.payload, year: cashCost.meta.reportingPeriod.year, basis: cashCost.meta.reportingPeriod.periodBasis, period: cashCost.meta.reportingPeriod }" />
       <DataLoadingState
         v-else-if="refreshing || loadingSection === 'cash-cost'"
         status="loading"
@@ -215,7 +323,7 @@ onMounted(() => {
     </div>
 
     <div v-else-if="summary?.data.payload && summary.data.payload.profitLoss">
-      <FinanceSectionSetting :view="{ kind: 'profit-loss', data: summary.data.payload, meta: summary.meta.reportingPeriod }" />
+      <FinanceSectionSetting ref="profitLossSectionRef" :view="{ kind: 'profit-loss', data: summary.data.payload, meta: summary.meta.reportingPeriod }" />
     </div>
     <DataLoadingState
       v-else-if="refreshing || loadingSection === 'summary'"
@@ -238,7 +346,6 @@ onMounted(() => {
     </div>
     </div>
 
-    <p class="flex items-center justify-center gap-1.5 pb-3 text-center text-[10px] text-slate-400"><HugeiconsIcon :icon="RefreshIcon" :size="12" :stroke-width="2" /> Data ditampilkan dari response Finance API; unavailable tidak dikonversi menjadi nol.</p>
     </div>
   </div>
 </template>

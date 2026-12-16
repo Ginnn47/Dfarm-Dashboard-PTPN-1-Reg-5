@@ -5,6 +5,7 @@ import {
   formatFinanceErrorResponse,
   getFinanceSummaryDashboard,
   getFinanceCashCostDashboard,
+  ingestFinanceSheets,
   clearFinanceCache,
   buildFinanceSummaryData,
   buildJulyProfitLoss,
@@ -1344,4 +1345,39 @@ test('Summary preserves LM13 absorption when every EVA read fails', async () => 
   assert.equal(payload.financialRatios.grossProfitMargin.real, null)
   assert.match(payload.sourceWarnings[0]!, /EVA tidak tersedia/)
   assert.equal(response.meta.reportingPeriod.dataStatus, 'partial')
+})
+
+test('Missing October snapshot preserves the available EVA ledger, RKAP and July detail', async () => {
+  const grids = createSyntheticFinanceGrids()
+  const sheetNames = ['FORMAT EVA OKT', 'REAL SD', 'RKAP', 'KARET'] as const
+  const config: FinanceGoogleSourceConfig = {
+    evaSpreadsheetId: 'eva_test_1234567890', lm13SpreadsheetId: 'lm13_test_1234567890',
+    evaSheets: sheetNames.map(sheetName => ({
+      workbook: 'eva', sheetName, range: 'A1:BP245', qualifiedRange: `'${sheetName}'!A1:BP245`,
+    })),
+    lm13Sheets: [],
+    allSources: [],
+  }
+  const available = new Map([
+    ['REAL SD', grids.realSdGrid], ['RKAP', grids.rkapGrid], ['KARET', [
+      ...Array.from({ length: 129 }, (_, index) => index === 122 ? ['', '', '', 'Pasewaran']
+        : index === 123 ? ['', '', '', '7K01'] : index === 124 ? ['', '', '', 'REAL'] : []),
+      ['', '', 'LABA KOTOR', 5],
+      ...Array.from({ length: 6 }, () => []),
+      ['', '', 'LABA SEBELUM PPH', 3],
+    ]],
+  ])
+  const result = await ingestFinanceSheets({ config, accessTokenProvider: async () => 'test', mockReader: {
+    async readSheetValues(_id, range) {
+      const values = available.get(range.split("'")[1]!)
+      if (!values) throw new Error('missing snapshot')
+      return { range, majorDimension: 'ROWS', values }
+    },
+  } })
+  assert.equal(result.diagnostics.evaStatus, 'degraded')
+  assert.equal(result.diagnostics.evaSheetsRead, 3)
+  assert.match(result.diagnostics.evaReadError!, /FORMAT EVA OKT/)
+  assert.ok(result.evaData.realSd)
+  assert.ok(result.evaData.rkap)
+  assert.ok(result.evaDetailProfitCutoffs?.some(item => item.month === 7 && item.records[0]?.grossProfit === 5000))
 })

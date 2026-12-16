@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { HugeiconsIcon } from '@hugeicons/vue'
+import { SwitchCameraIcon } from '@hugeicons/core-free-icons'
 import { useSidebar } from '~/composables/useSidebar'
+import { usePresentationMode } from '~/composables/usePresentationMode'
 
 defineProps<{ navigationOpen: boolean }>()
 
@@ -8,6 +11,7 @@ defineEmits<{
 }>()
 
 const { isCollapsed, toggleCollapse } = useSidebar()
+const { isActive: isPresentationActive, openSetup } = usePresentationMode()
 </script>
 
 <template>
@@ -55,8 +59,25 @@ const { isCollapsed, toggleCollapse } = useSidebar()
         </NuxtLink>
       </div>
 
-      <!-- Right: Settings, theme, and profile -->
+      <!-- Right: Presentation, Settings, theme, and profile -->
       <div class="flex shrink-0 items-center justify-self-end gap-1.5 sm:gap-2">
+        <!-- Presentation Mode Icon -->
+        <button
+          type="button"
+          class="navbar-control relative flex cursor-pointer"
+          :class="isPresentationActive ? 'ring-2 ring-emerald-500/70 text-emerald-700' : ''"
+          title="Mode Presentasi"
+          aria-label="Buka Mode Presentasi"
+          @click="openSetup"
+        >
+          <HugeiconsIcon :icon="SwitchCameraIcon" :size="18" :stroke-width="2" />
+          <span
+            v-if="isPresentationActive"
+            class="absolute right-1 top-1 size-2 rounded-full bg-emerald-500 ring-2 ring-white"
+            aria-hidden="true"
+          />
+        </button>
+
         <!-- Settings Icon -->
         <button
           type="button"

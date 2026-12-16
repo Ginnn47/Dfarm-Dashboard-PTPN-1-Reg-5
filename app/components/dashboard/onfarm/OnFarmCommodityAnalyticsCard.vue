@@ -43,6 +43,21 @@ watch(dimensionMode, () => {
   expandedItem.value = null
 })
 
+function setPresentationRow(index: number | null) {
+  if (index === null) {
+    expandedItem.value = null
+    return
+  }
+  const target = activeItems.value[index]
+  expandedItem.value = target ? target.name : null
+}
+
+function setPresentationDimension(modeIndex: 0 | 1) {
+  dimensionMode.value = modeIndex === 1 ? 'fase' : 'komoditas'
+}
+
+defineExpose({ setPresentationRow, setPresentationDimension })
+
 // Palette: Ocean Earthy Glow
 const OCEAN_EARTHY_GLOW = [
   '#6A994E', // Leaf Green

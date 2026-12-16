@@ -158,6 +158,26 @@ watch([searchQuery, statusFilter, pageSize], () => {
   currentPage.value = 1
 })
 
+function setPresentationRow(index: number | null) {
+  if (index === null) {
+    openDrawerKey.value = null
+    return
+  }
+  currentPage.value = 1
+  const reportable = pagedRows.value.filter((row) => !isUnreported(row))
+  const target = reportable[index]
+  if (!target) {
+    openDrawerKey.value = null
+    return
+  }
+  const defaultMonth = pickDefaultDrawerMonth(target, props.bulanAwal, props.bulanAkhir)
+  openDrawerKey.value = target.key
+  drawerMonth.value = defaultMonth
+  drawerYear.value = resolveDrawerYear(target, defaultMonth)
+}
+
+defineExpose({ setPresentationRow })
+
 watch(totalPages, (tp) => {
   if (currentPage.value > tp) currentPage.value = tp
 })
@@ -267,7 +287,7 @@ watch(consolidatedRows, (list) => {
     </div>
 
     <!-- Matrix Table -->
-    <div class="min-w-0 lg:overflow-x-auto">
+    <div data-presentation-rows class="min-w-0 lg:overflow-x-auto">
       <table role="table" class="block w-full border-collapse text-left text-xs lg:table lg:min-w-[1040px]">
         <thead class="hidden lg:table-header-group">
           <tr class="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wide text-slate-500">
@@ -461,6 +481,7 @@ watch(consolidatedRows, (list) => {
           :disabled="currentPage >= totalPages"
           aria-label="Halaman berikutnya"
           class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+          data-presentation-next
           @click="currentPage++"
         >
           <span>Berikutnya</span>

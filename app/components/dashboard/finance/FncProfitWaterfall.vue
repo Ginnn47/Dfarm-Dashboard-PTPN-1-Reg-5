@@ -27,6 +27,10 @@ interface StageVisual {
 
 const props = defineProps<{ data: FinanceProfitLossData; meta?: FinancePeriodMeta }>()
 const basis = ref<'real' | 'rkap'>('real')
+function setPresentationMode(index: 0 | 1) {
+  basis.value = index === 0 ? 'real' : 'rkap'
+}
+defineExpose({ setPresentationMode })
 const selectedStageId = ref('ebitda')
 const reducedMotion = ref(false)
 let motionQuery: MediaQueryList | null = null
@@ -394,7 +398,7 @@ const option = computed(() => {
         <span class="flex items-center gap-2"><i class="size-2.5 rounded-full border border-dashed border-slate-700 bg-[#64748b]" />Rincian non-kas</span>
       </div>
       <div v-if="hasData" class="mt-2 min-w-0">
-        <div class="h-[350px] w-full sm:h-[460px]"><VChart :option="option" :update-options="{ notMerge: false }" autoresize class="h-full w-full" @mouseover="selectStage($event)" @click="selectStage($event)" /></div>
+        <div class="finance-waterfall-chart h-[350px] w-full sm:h-[460px]"><VChart :option="option" :update-options="{ notMerge: false }" autoresize class="h-full w-full" @mouseover="selectStage($event)" @click="selectStage($event)" /></div>
       </div>
       <div v-else class="mt-6 rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-600">Nilai EVA {{ basis.toUpperCase() }} untuk tahap waterfall belum tersedia pada cakupan ini.</div>
       <p v-if="hasData && (!hasBridge || hasPartialFlow)" class="mt-2 text-[11px] text-slate-500">Sebagian akun bersifat parsial/fallback; batang beban tetap mengikuti alur saldo teramati tanpa garis rekonsiliasi penuh. Penyusutan &amp; Amortisasi ditampilkan terpisah sebagai rincian non-kas (add-back EBITDA).</p>
@@ -426,7 +430,7 @@ const option = computed(() => {
         </div>
       </div>
 
-      <div class="min-w-0 self-stretch rounded-xl border border-slate-200 bg-white px-3 py-1.5 sm:px-4">
+      <div data-presentation-rows class="min-w-0 self-stretch rounded-xl border border-slate-200 bg-white px-3 py-1.5 sm:px-4">
         <table class="w-full table-fixed text-left text-xs leading-4">
           <tbody class="divide-y divide-slate-100">
             <tr class="bg-slate-50/90">

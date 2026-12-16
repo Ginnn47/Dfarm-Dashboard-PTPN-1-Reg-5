@@ -475,10 +475,14 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
     const raw = await readSheet(config.evaSpreadsheetId, sheet.qualifiedRange)
     return [sheet.sheetName, raw.values || []] as const
   }))
-  // Keep LM13 available, but discard an incomplete EVA workbook as a whole.
-  const evaReadError = evaResults.some((result) => result.status === 'rejected')
-    ? 'Sumber EVA tidak tersedia; rasio yang membutuhkan EVA belum dapat dihitung.' : undefined
-  const evaEntries = evaReadError ? [] : evaResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+  const failedEvaSheets = config.evaSheets.filter((_, index) => evaResults[index]?.status === 'rejected')
+    .map(sheet => sheet.sheetName)
+  const evaEntries = evaResults.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+  const evaReadError = failedEvaSheets.length
+    ? evaEntries.length
+      ? `EVA: tab gagal dibaca: ${failedEvaSheets.join(', ')}. Tab lain tetap digunakan.`
+      : `Sumber EVA tidak tersedia. Tab gagal dibaca: ${failedEvaSheets.join(', ')}.`
+    : undefined
   const evaGrids = Object.fromEntries(evaEntries) as Record<string, unknown[][]>
 
   // 3. Parse LM13 sheets
@@ -492,7 +496,6 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
   const evaSnapshotSheetNames = ['FORMAT EVA', 'FORMAT EVA SEPT', 'FORMAT EVA OKT', 'FORMAT EVA NOV', 'FORMAT EVA DES'] as const
   const latestFormatEvaGrid =
     evaGrids['FORMAT EVA DES'] ||
-    evaGrids['FORMAT EVA NOV'] ||
     evaGrids['FORMAT EVA OKT'] ||
     evaGrids['FORMAT EVA SEPT'] ||
     evaGrids['FORMAT EVA']
@@ -504,6 +507,7 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
   )
   const evaSnapshots: Partial<Record<number, EvaFormatOkResult>> = {}
   for (const sheetName of evaSnapshotSheetNames) {
+    if (sheetName === 'FORMAT EVA NOV') continue
     const grid = evaGrids[sheetName]
     if (!grid) continue
     const snapshot = parseEvaFormatOkSheet(grid, sheetName)
@@ -540,7 +544,7 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
   }
   const snapshotProfitCutoffs = evaSnapshotSheetNames
     .flatMap((sheetName) => evaGrids[sheetName]
-      ? parseEvaProfitSnapshotCutoffs(evaGrids[sheetName], sheetName) : [])
+      ? parseEvaProfitSnapshotCutoffs(evaGrids[sheetName], sheetName, evaGrids['FORMAT EVA SEPT']) : [])
   const evaProfitCutoffs = [
     ...detailProfitCutoffs.filter((cutoff) => cutoff.month <= 7 && !realSdMonths.has(cutoff.month)),
     ...realSdProfitCutoffs.filter((cutoff) => realSdMonths.has(cutoff.month)),
@@ -635,12 +639,12 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
     const sheet = config.evaSheets[i]!
     const res = evaResults[i]
     const failed = !res || res.status === 'rejected'
-    const grid = !failed && !evaReadError ? (evaGrids[sheet.sheetName] || []) : []
+    const grid = !failed ? (evaGrids[sheet.sheetName] || []) : []
     const rowsRead = grid.length
     evaRowsRead += rowsRead
     if (!failed && rowsRead > 0) evaSheetsRead++
     const endRow = extractRangeEndRow(sheet.range)
-    const truncationRisk = !failed && endRow !== null && rowsRead >= endRow
+    const truncationRisk = !failed && sheet.sheetName !== 'FORMAT EVA NOV' && endRow !== null && rowsRead >= endRow
     if (truncationRisk) {
       truncationRiskSheets.push(`EVA · ${sheet.sheetName}`)
       warnings.push(`Sheet EVA "${sheet.sheetName}" membaca ${rowsRead} baris (mencapai batas range ${sheet.range}); risiko terpotong.`)
@@ -657,6 +661,11 @@ export async function ingestFinanceSheets(options: FinanceServiceOptions): Promi
 
   if (evaReadError) {
     warnings.unshift(evaReadError)
+  }
+  warnings.push(...snapshotProfitCutoffs.filter(cutoff => cutoff.month === 11)
+    .flatMap(cutoff => cutoff.warnings ?? []))
+  if (evaGrids['FORMAT EVA NOV'] && !snapshotProfitCutoffs.some(cutoff => cutoff.month === 11)) {
+    warnings.push('EVA November · format header tidak dikenali.')
   }
 
   const commoditiesDetected = Array.from(new Set(allLm13Records.map((r) => r.commodity)))
@@ -938,10 +947,12 @@ export function getMatchedProfitRealYtd(
   commodity: FinanceCommodity | 'all',
   metric: 'grossProfit' | 'profitBeforeTax',
   expectedCommodities: FinanceCommodity[] = FINANCE_COMMODITY_LIST.map((item) => item.id),
+  estateScoped = false,
 ): number | null {
   const selected = commodity === 'all' ? expectedCommodities : [commodity]
   const cumulative = (id: FinanceCommodity, m: number): number | null => {
     const cutoff = cutoffs.find((item) => item.commodity === id && item.month === m)
+    if (!estateScoped && cutoff?.regionalReal) return cutoff.regionalReal[metric]
     if (!cutoff || (metric === 'grossProfit' ? grossProfitCutoffStatus(cutoff) : cutoff.status) !== 'complete' || !cutoff.records.length) return null
     if (cutoff.records.some((record) => record[metric] === null || !Number.isFinite(record[metric]))) return null
     return cutoff.records.reduce((sum, record) => sum + record[metric]!, 0)
@@ -1115,6 +1126,7 @@ function buildProfitComposition(
   period: number,
   selectedCommodity: FinanceCommodity | 'all',
   eligibleCommodities?: FinanceCommodity[],
+  estateScoped = false,
 ): FinanceProfitComposition {
   const definitions = FINANCE_COMMODITY_LIST.filter((item) => (selectedCommodity === 'all' || item.id === selectedCommodity)
     && (!eligibleCommodities || eligibleCommodities.includes(item.id)))
@@ -1152,16 +1164,19 @@ function buildProfitComposition(
         monthlyTrend: profitEstateMonthlyTrend(ingested, definition.id, record.estateName, period),
       }
     })
-    const complete = grossProfitCutoffStatus(cutoff) === 'complete' && estates.length > 0 && !duplicate
+    const estatesComplete = grossProfitCutoffStatus(cutoff) === 'complete' && estates.length > 0 && !duplicate
       && estates.every((estate) => estate.real !== null && Number.isFinite(estate.real))
-    const real = complete ? estates.reduce((sum, estate) => sum + estate.real!, 0) : null
+    const real = !estateScoped && cutoff?.regionalReal
+      ? cutoff.regionalReal.grossProfit
+      : estatesComplete ? estates.reduce((sum, estate) => sum + estate.real!, 0) : null
+    const complete = real !== null
     // Only detail statements have an independently labeled cumulative RKAP Gross Profit.
     const estateRkap = (estatePlans || detail) && estates.length && estates.every((estate) => estate.rkap !== null && Number.isFinite(estate.rkap))
       ? estates.reduce((sum, estate) => sum + estate.rkap!, 0) : null
     const sourceRkap = detail?.cumulativeTotals[period]?.grossProfit.rkap ?? null
     const detailRkap = estatePlans ? estateRkap : estateRkap !== null && estateRkap === sourceRkap ? estateRkap : null
     const comparison = buildMetricComparison(real, detailRkap)
-    const rkapStatus: FinanceDataStatus = !duplicate && detailRkap !== null
+    const rkapStatus: FinanceDataStatus = !(!estateScoped && cutoff?.regionalReal) && !duplicate && detailRkap !== null
       && estates.every((estate) => estate.rkapStatus === 'complete')
       ? 'complete' : estates.some((estate) => estate.rkap !== null) ? 'partial' : 'unavailable'
     return {
@@ -1646,9 +1661,9 @@ export function buildFinanceSummaryData(
     const profitReal = aggregateProfitCutoff(ingested.evaProfitCutoffs ?? [], lm13Records, m, commodity,
       ingested.evaGrossProfitCutoffs ?? ingested.evaProfitCutoffs ?? [], profitCommodities, estateScoped)
     const grossMatchedReal = grossProfitRkap.status === 'partial'
-      ? getMatchedProfitRealYtd(grossProfitPlans, ingested.evaGrossProfitCutoffs ?? ingested.evaProfitCutoffs ?? [], m, commodity, 'grossProfit', profitCommodities) : null
+      ? getMatchedProfitRealYtd(grossProfitPlans, ingested.evaGrossProfitCutoffs ?? ingested.evaProfitCutoffs ?? [], m, commodity, 'grossProfit', profitCommodities, estateScoped) : null
     const taxMatchedReal = profitBeforeTaxRkap.status === 'partial'
-      ? getMatchedProfitRealYtd(profitBeforeTaxPlans, ingested.evaProfitCutoffs ?? [], m, commodity, 'profitBeforeTax', profitCommodities) : null
+      ? getMatchedProfitRealYtd(profitBeforeTaxPlans, ingested.evaProfitCutoffs ?? [], m, commodity, 'profitBeforeTax', profitCommodities, estateScoped) : null
 
     monthlyTrends.push({
       month: m,
@@ -1699,10 +1714,11 @@ export function buildFinanceSummaryData(
 
   const sourceWarnings = [
     ...(ingested.evaReadError ? [ingested.evaReadError] : []),
+    ...(period === 11 ? ingested.diagnostics.warnings.filter(warning => warning.startsWith('EVA November ·')) : []),
     ...(params.estate && params.estate !== 'all' ? ['RKAP komoditas dan snapshot regional tidak digunakan untuk filter kebun.'] : []),
   ]
   const profitComposition = buildProfitComposition(ingested, period, commodity,
-    params.estate && params.estate !== 'all' ? [...new Set(lm13Records.map((record) => record.commodity))] : undefined)
+    estateScoped ? [...new Set(lm13Records.map((record) => record.commodity))] : undefined, estateScoped)
   const estateFinancialStrip = buildEstateFinancialStrip(ingested, period, commodity, basis)
 
   return {
@@ -1953,9 +1969,12 @@ function rangeProfitComposition(current: FinanceProfitComposition, previous: Fin
         monthlyTrend: estate.monthlyTrend.filter((point) => point.month >= start),
       }
     })
-    const complete = item.status === 'complete' && prior?.status === 'complete'
-      && estates.length > 0 && estates.every((estate) => estate.real !== null)
-    const real = complete ? estates.reduce((sum, estate) => sum + estate.real!, 0) : null
+    const regionalNovember = current.month === 11 || previous.month === 11
+    const real = item.status === 'complete' && prior?.status === 'complete'
+      ? regionalNovember ? difference(item.real, prior.real, false)
+        : estates.length && estates.every(estate => estate.real !== null) ? estates.reduce((sum, estate) => sum + estate.real!, 0) : null
+      : null
+    const complete = real !== null
     const rkap = estates.length > 0 && estates.every((estate) => estate.rkapStatus === 'complete')
       ? estates.reduce((sum, estate) => sum + estate.rkap!, 0) : null
     return { ...item, real, rkap, rkapStatus: rkap === null ? 'unavailable' as const : 'complete' as const,

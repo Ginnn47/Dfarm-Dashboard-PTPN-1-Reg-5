@@ -166,12 +166,36 @@ function toggleProject(proj: string) {
     emit('selectProject', proj)
   }
 }
+
+function setPresentationProjectRow(index: number | null) {
+  if (index === null) {
+    expandedProject.value = null
+    return
+  }
+  activeTab.value = 'projects'
+  projectPage.value = 1
+  const target = displayedProjectSummaries.value[index]
+  expandedProject.value = target ? target.projectDefinition : null
+}
+
+function setPresentationTab(modeIndex: 0 | 1) {
+  activeTab.value = modeIndex === 1 ? 'costElements' : 'projects'
+  if (modeIndex === 1) expandedProject.value = null
+}
+
+defineExpose({ setPresentationProjectRow, setPresentationTab })
+
+const projectViewport = ref<HTMLElement | null>(null)
+watch(expandedProject, () => {
+  const viewport = projectViewport.value
+  if (viewport?.closest('[data-presentation-focused="true"]')) viewport.scrollTop = 0
+}, { flush: 'post' })
 </script>
 
 <template>
   <section class="space-y-5" aria-label="Analisis Aktivitas dan Proyek SAP">
     <!-- Header & Activity Chips Selector Card -->
-    <div class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+    <div data-presentation-hide class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
         <div class="flex items-center gap-3">
           <div class="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700 shrink-0">
@@ -399,7 +423,7 @@ function toggleProject(proj: string) {
       </template>
 
       <!-- Tab 1: Project WBS Table with Inline Expansion Extending Downwards -->
-      <div v-if="activeTab === 'projects'" class="min-w-0 rounded-xl md:overflow-x-auto border border-slate-200">
+      <div v-if="activeTab === 'projects'" ref="projectViewport" data-presentation-rows class="min-w-0 rounded-xl md:overflow-x-auto border border-slate-200">
         <table role="table" class="block w-full text-left text-xs md:table">
           <thead class="hidden md:table-header-group bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
             <tr>
@@ -419,6 +443,7 @@ function toggleProject(proj: string) {
             >
               <!-- Standard Project Row -->
               <tr
+                :data-presentation-project-row="expandedProject === p.projectDefinition ? 'expanded' : 'collapsed'"
                 role="row" class="grid grid-cols-2 transition-colors hover:bg-slate-50/70 md:table-row"
                 :class="[
                   selectedProject === p.projectDefinition ? 'bg-emerald-50/50' : '',
@@ -525,6 +550,7 @@ function toggleProject(proj: string) {
               <!-- INLINE EXPANDED ROW (Extends downwards directly beneath the project row) -->
               <tr
                 v-if="expandedProject === p.projectDefinition"
+                data-presentation-project-detail
                 role="row" class="block min-w-0 bg-sky-50/20 md:table-row"
               >
                 <td role="cell" colspan="7" class="block min-w-0 p-2 sm:p-5 md:table-cell border-t border-b border-sky-200">
@@ -551,7 +577,7 @@ function toggleProject(proj: string) {
         </table>
 
         <!-- Table Count, Pagination & Limit Indicator Footer -->
-        <div class="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+        <div data-presentation-project-pagination class="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
           <div class="flex items-center gap-2">
             <template v-if="projectLimit !== 'all'">
               <span>
@@ -603,6 +629,7 @@ function toggleProject(proj: string) {
                 :disabled="projectPage >= totalProjectPages"
                 class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-2xs"
                 title="Halaman selanjutnya"
+                data-presentation-next
                 @click="nextProjectPage"
               >
                 Selanjutnya →
@@ -623,7 +650,7 @@ function toggleProject(proj: string) {
       </div>
 
       <!-- Tab 2: Cost Element Table -->
-      <div v-if="activeTab === 'costElements'" class="min-w-0 rounded-xl md:overflow-x-auto border border-slate-200">
+      <div data-presentation-rows v-if="activeTab === 'costElements'" class="min-w-0 rounded-xl md:overflow-x-auto border border-slate-200">
         <table role="table" class="block w-full text-left text-xs md:table">
           <thead class="hidden md:table-header-group bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
             <tr>

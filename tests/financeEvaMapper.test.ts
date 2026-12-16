@@ -13,6 +13,36 @@ import {
   auditEvaOperatingRkap,
   resolveEvaEstateInfo,
 } from '../server/utils/financeEvaMapper.ts'
+import { aggregateProfitCutoff } from '../server/utils/financeCalculationService.ts'
+
+test('November preserves official regional adjustments separately from estate metrics', () => {
+  const heading = ['Laba Rugi Komoditi Karet per Kebun']
+  const september = [
+    ['September'], heading, ['No', 'Kebun', 'Luas TM', 'Rp. juta'],
+    ['', '', '', 'L/R Kotor', 'L/R Operasional', 'L/R sebelum Pajak'],
+    [1, 'Pasewaran', 10, 6, 4, 3],
+  ]
+  const november = [
+    ['November'], heading, ['No', 'Kebun', 'Luas TM', 'Rp. juta', '', 'per Ha'],
+    ['', '', '', 'L/R Kotor', 'L/R sebelum Pajak', 'L/R Kotor', 'L/R sebelum Pajak'],
+    [1, 'Pasewaran', 10, 8, 3, 800, 300],
+    ['REGIONAL 5', '', '', 8, 4],
+  ]
+  const [karet] = parseEvaProfitSnapshotCutoffs(november, 'FORMAT EVA NOV', september)
+  assert.equal(karet?.grossProfitStatus, 'complete')
+  assert.equal(karet?.records[0]?.grossProfit, 8_000_000)
+  assert.equal(karet?.records[0]?.profitBeforeTax, 3_000_000)
+  assert.match(karet?.warnings?.join(' ') ?? '', /penyesuaian di luar baris kebun/)
+  const cutoffs = [karet!]
+  const regional = aggregateProfitCutoff(cutoffs, [], 11, 'karet')
+  assert.equal(regional.profitBeforeTaxReal, 4_000_000)
+  assert.equal(regional.profitBeforeTaxPerHaReal, 300_000)
+  assert.equal(aggregateProfitCutoff(cutoffs, [], 11, 'karet', cutoffs, ['karet'], true).profitBeforeTaxReal, 3_000_000)
+  november[4]![1] = 'Malangsari'
+  const unmatched = parseEvaProfitSnapshotCutoffs(november, 'FORMAT EVA NOV', september)
+  assert.equal(unmatched[0]?.records[0]?.grossProfit, null)
+  assert.equal(aggregateProfitCutoff(unmatched, [], 11, 'karet').grossProfitReal, 8_000_000)
+})
 
 test('EVA detail aliases join one REAL SD estate without fabricating absent blocks', () => {
   assert.equal(resolveEvaEstateInfo('KDL').code, '7K09')

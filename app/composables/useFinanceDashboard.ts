@@ -4,7 +4,6 @@ import type {
   FinanceCashCostResponse,
   FinanceDashboardErrorResponse,
   FinanceSummaryResponse,
-  FinanceEstateFinancialStripItem,
   FinanceCommodity,
 } from '../../shared/api/finance.ts'
 import type { AnalysisRangePreset } from '~/components/dashboard/reusable/AnalysisRangePicker.vue'
@@ -49,9 +48,9 @@ export const FINANCE_COMMODITIES: Array<{ value: FinanceFilters['commodity']; la
 
 export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
   const summary = ref<FinanceSummaryResponse | null>(null)
-  const julyMarqueeEstates = ref<FinanceEstateFinancialStripItem[] | null>(null)
+  const julySummary = ref<FinanceSummaryResponse | null>(null)
   const marqueeEstates = computed(() => combineFinanceMarqueePeriods(
-    summary.value?.data.payload.estateFinancialStrip ?? null, julyMarqueeEstates.value,
+    summary.value?.data.payload.estateFinancialStrip ?? null, julySummary.value?.data.payload.estateFinancialStrip ?? null,
   ))
   const marqueeError = ref<string | null>(null)
   const cashCost = ref<FinanceCashCostResponse | null>(null)
@@ -99,7 +98,7 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
     summary.value = null
     cashCost.value = null
     sunburstCashCost.value = null
-    julyMarqueeEstates.value = null
+    julySummary.value = null
     marqueeError.value = null
     sunburstCostError.value = null
     summaryError.value = null
@@ -149,7 +148,7 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
       sunburstRequestId++
       marqueeController?.abort()
       sunburstController?.abort()
-      julyMarqueeEstates.value = null
+      julySummary.value = null
       sunburstCashCost.value = null
       summary.value = nextSummary
       cashCost.value = nextCashCost
@@ -189,30 +188,27 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
     }
   }
 
-  // Only operating profit is fixed to July's cumulative observations because
-  // that is the last verified estate-level RKAP comparison. Cash Cost follows
-  // the active Finance period and basis through the current Summary response.
-  async function fetchMarquee() {
+  async function fetchJulySummary() {
     const requestId = ++marqueeRequestId
     marqueeController?.abort()
     const controller = new AbortController()
     marqueeController = controller
-    const marqueeQuery = { period: '7', commodity: filters.value.commodity, estate: filters.value.estate, basis: 'cumulative', comparison: 'rkap', source: 'google-sheets' }
+    const julyQuery = { period: '7', rangeStart: '1', rangeEnd: '7', commodity: filters.value.commodity, estate: filters.value.estate, basis: 'cumulative', comparison: 'rkap', source: 'google-sheets' }
     marqueeError.value = null
-    julyMarqueeEstates.value = null
+    julySummary.value = null
     if (filters.value.period === 7 && filters.value.rangeStart === 1 && filters.value.rangeEnd === 7) {
-      julyMarqueeEstates.value = summary.value?.data.payload.estateFinancialStrip ?? null
+      julySummary.value = summary.value
       marqueeController = null
       return
     }
     try {
       const response = await $fetch<FinanceSummaryResponse>('/api/v1/dashboard/finance/summary', {
-        query: marqueeQuery, signal: controller.signal,
+        query: julyQuery, signal: controller.signal,
       })
-      if (requestId === marqueeRequestId) julyMarqueeEstates.value = response.data.payload.estateFinancialStrip
+      if (requestId === marqueeRequestId) julySummary.value = response
     } catch (cause: any) {
       if (requestId === marqueeRequestId) {
-        julyMarqueeEstates.value = null
+        julySummary.value = null
         marqueeError.value = readApiError(cause).message
       }
     } finally {
@@ -280,6 +276,7 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
 
   return {
     summary,
+    julySummary,
     marqueeEstates,
     marqueeError,
     cashCost,
@@ -292,7 +289,7 @@ export function useFinanceDashboard(filters: Ref<FinanceFilters>) {
     invalidateFilterResults,
     refreshDashboard,
     fetchSummary,
-    fetchMarquee,
+    fetchJulySummary,
     fetchCashCost,
     fetchSunburstCashCost,
   }

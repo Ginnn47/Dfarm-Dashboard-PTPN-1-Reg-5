@@ -268,7 +268,7 @@ const option = computed(() => {
           itemHeight: 8,
           data: ['Realisasi', 'Target RKAP (Shadow)'],
         }
-      : undefined,
+      : { show: false },
     grid: {
       left: 60,
       right: 20,
@@ -355,11 +355,7 @@ const option = computed(() => {
               },
               fontSize: 10,
               fontWeight: 700,
-              color: (params: any) => {
-                const item = props.data[params.dataIndex]
-                if (!item || item.rkap == null || item.actual == null) return '#059669'
-                return item.actual >= item.rkap ? '#006e2d' : '#059669'
-              },
+              color: '#006e2d',
             },
             z: 2,
             animationDuration: 800,
@@ -388,5 +384,13 @@ const option = computed(() => {
 </script>
 
 <template>
-  <VChart :option="option" :update-options="{ notMerge: true }" autoresize style="height: 310px" />
+  <div class="h-[310px] w-full">
+    <VChart
+      :key="displayMode"
+      :option="option"
+      :update-options="{ notMerge: true }"
+      autoresize
+      class="h-full w-full"
+    />
+  </div>
 </template>
