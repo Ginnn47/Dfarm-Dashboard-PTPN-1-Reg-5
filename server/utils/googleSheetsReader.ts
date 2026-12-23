@@ -163,7 +163,24 @@ export class GoogleSheetsReader {
 
   async readValues(): Promise<GoogleSheetsValuesResponse> {
     validateSourceConfig(this.config)
+    const endpoint = `${GOOGLE_SHEETS_API_BASE}/${encodeURIComponent(this.config.spreadsheetId)}/values/${encodeURIComponent(this.config.range)}?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE`
+    return normalizeValues(await this.readPayload(endpoint))
+  }
 
+  async readBatchValues(ranges: readonly string[]): Promise<GoogleSheetsValuesResponse[]> {
+    if (!ranges.length) return []
+    for (const range of ranges) validateSourceConfig({ spreadsheetId: this.config.spreadsheetId, range })
+    const query = new URLSearchParams({ majorDimension: 'ROWS', valueRenderOption: 'UNFORMATTED_VALUE' })
+    for (const range of ranges) query.append('ranges', range)
+    const endpoint = `${GOOGLE_SHEETS_API_BASE}/${encodeURIComponent(this.config.spreadsheetId)}/values:batchGet?${query}`
+    const payload = await this.readPayload(endpoint) as { valueRanges?: unknown[] } | null
+    if (!Array.isArray(payload?.valueRanges) || payload.valueRanges.length !== ranges.length) {
+      throw new ProductionApiError('UPSTREAM_RESPONSE_INVALID', 'Jumlah range pada respons Google Sheets tidak sesuai.', { statusCode: 502 })
+    }
+    return payload.valueRanges.map(normalizeValues)
+  }
+
+  private async readPayload(endpoint: string): Promise<unknown> {
     let accessToken: string
     try {
       accessToken = (await this.accessTokenProvider.getAccessToken()).trim()
@@ -183,24 +200,11 @@ export class GoogleSheetsReader {
       )
     }
 
-    const endpoint = `${GOOGLE_SHEETS_API_BASE}/${encodeURIComponent(this.config.spreadsheetId)}/values/${encodeURIComponent(this.config.range)}?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE`
     let attempt = 0
 
     while (true) {
       try {
-        const response = await this.fetchWithTimeout(endpoint, accessToken)
-        if (!response.ok) {
-          const rawErr = await response.text().catch(() => '')
-          const mapped = errorForStatus(response.status, hasInsufficientSheetsScope(rawErr))
-          if (mapped.retryable && attempt < this.options.maxRetries) {
-            attempt++
-            await this.options.sleep(this.options.retryDelayMs)
-            continue
-          }
-          throw mapped
-        }
-
-        return normalizeValues(await readJsonResponse(response))
+        return await this.fetchWithTimeout(endpoint, accessToken)
       } catch (error) {
         const mapped = error instanceof ProductionApiError
           ? error
@@ -210,7 +214,7 @@ export class GoogleSheetsReader {
               cause: error,
             })
 
-        if (mapped.code === 'SOURCE_TIMEOUT' && attempt < this.options.maxRetries) {
+        if (mapped.retryable && attempt < this.options.maxRetries) {
           attempt++
           await this.options.sleep(this.options.retryDelayMs)
           continue
@@ -220,31 +224,38 @@ export class GoogleSheetsReader {
     }
   }
 
-  private async fetchWithTimeout(endpoint: string, accessToken: string): Promise<Response> {
+  private async fetchWithTimeout(endpoint: string, accessToken: string): Promise<unknown> {
     const controller = new AbortController()
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined
 
     const timeout = new Promise<never>((_, reject) => {
       timeoutHandle = setTimeout(() => {
-        controller.abort()
         reject(new ProductionApiError(
           'SOURCE_TIMEOUT',
           'Permintaan ke Google Sheets melewati batas waktu.',
           { statusCode: 504, retryable: true }
         ))
+        controller.abort()
       }, this.options.timeoutMs)
     })
 
     try {
       return await Promise.race([
-        this.options.fetchImpl(endpoint, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          signal: controller.signal,
-        }),
+        (async () => {
+          const response = await this.options.fetchImpl(endpoint, {
+            method: 'GET',
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            signal: controller.signal,
+          })
+          if (!response.ok) {
+            const rawErr = await response.text().catch(() => '')
+            throw errorForStatus(response.status, hasInsufficientSheetsScope(rawErr))
+          }
+          return readJsonResponse(response)
+        })(),
         timeout,
       ])
     } catch (error) {

@@ -87,11 +87,17 @@ test('presentation waits for the first KPI and restores its focus after a remoun
   }
 })
 
-test('Presentation Scenes 1: All 5 active dashboards have valid routes, 40s visual pacing, and complete sections', () => {
-  assert.equal(PRESENTATION_DASHBOARDS.length, 5)
+test('Presentation Scenes 1: All 6 active dashboards have valid routes, 40s visual pacing, and complete sections', () => {
+  assert.equal(PRESENTATION_DASHBOARDS.length, 6)
   const leadTrend = getDashboardDefinition('lead-measure').scenes.find(scene => scene.id === 'L1')
   assert.equal(leadTrend?.dualMode, true)
   assert.deepEqual(leadTrend.dualModeLabels, ['Bulanan', 'Harian'])
+
+  const kayu = getDashboardDefinition('kayu')
+  assert.equal(kayu.route, '/production/kayu')
+  assert.equal(kayu.defaultDurationMinutes, 4)
+  assert.equal(kayu.scenes.length, 6)
+  assert.equal(kayu.defaultEnabled, true)
 
   for (const dash of PRESENTATION_DASHBOARDS) {
     assert.ok(dash.scenes.every((s) => s.defaultSeconds === 40), `${dash.id} scenes must default to 40s per visual`)
@@ -178,7 +184,7 @@ test('Presentation Scenes 4: sanitizeSettings guards corrupted storage, clamps d
     autoShowcaseDetails: true,
   })
 
-  assert.equal(sanitized.playlist.length, 5)
+  assert.equal(sanitized.playlist.length, 6)
   assert.equal(sanitized.playlist.some((item) => item.enabled), true, 'At least one dashboard must remain enabled')
   const onFarmItem = sanitized.playlist.find((item) => item.id === 'on-farm')!
   assert.equal(onFarmItem.durationMinutes, 60, 'Duration must clamp to 60 minutes max')
@@ -208,11 +214,12 @@ test('Presentation P1+P2 Integration: All 5 dashboards wire every scene anchor, 
   assert.equal(controllerContent.includes('effectScope(true)'), true, 'Controller must run in a detached effectScope')
   assert.equal(controllerContent.includes('boundRouter'), true, 'Controller must use bound router instead of calling useRouter in async callbacks')
 
-  const pageChecks: Array<{ id: 'production' | 'rainfall' | 'finance' | 'on-farm' | 'lead-measure'; anchorFile: string; bridgeFile: string }> = [
+  const pageChecks: Array<{ id: 'production' | 'rainfall' | 'finance' | 'on-farm' | 'kayu' | 'lead-measure'; anchorFile: string; bridgeFile: string }> = [
     { id: 'production', anchorFile: 'app/pages/production/index.vue', bridgeFile: 'app/pages/production/index.vue' },
     { id: 'rainfall', anchorFile: 'app/pages/production/curah-hujan/index.vue', bridgeFile: 'app/pages/production/curah-hujan/index.vue' },
     { id: 'finance', anchorFile: 'app/components/dashboard/finance/FinanceSectionSetting.vue', bridgeFile: 'app/pages/finance/index.vue' },
     { id: 'on-farm', anchorFile: 'app/pages/investment/on-farm/index.vue', bridgeFile: 'app/pages/investment/on-farm/index.vue' },
+    { id: 'kayu', anchorFile: 'app/pages/production/kayu/index.vue', bridgeFile: 'app/pages/production/kayu/index.vue' },
     { id: 'lead-measure', anchorFile: 'app/pages/production/lead-measure-karet/index.vue', bridgeFile: 'app/pages/production/lead-measure-karet/index.vue' },
   ]
 
@@ -240,11 +247,11 @@ test('Presentation P1+P2 Integration: All 5 dashboards wire every scene anchor, 
     }
   }
 
-  // Default 4-dashboard playlist sums to 24 minutes (4 + 4 + 11 + 5 at ~40s/visual)
+  // Default 5-dashboard playlist sums to 28 minutes (4 + 4 + 11 + 5 + 4 at ~40s/visual)
   const defaults = buildDefaultSettings()
   const activeDefaults = defaults.playlist.filter((i) => i.enabled)
-  assert.deepEqual(activeDefaults.map((i) => i.id), ['production', 'rainfall', 'finance', 'on-farm'])
-  assert.equal(activeDefaults.reduce((acc, i) => acc + i.durationMinutes, 0), 24)
+  assert.deepEqual(activeDefaults.map((i) => i.id), ['production', 'rainfall', 'finance', 'on-farm', 'kayu'])
+  assert.equal(activeDefaults.reduce((acc, i) => acc + i.durationMinutes, 0), 28)
 
   // ProductionByPlantingYearChart Produktivitas render fix regression check
   const plantingYearChart = fs.readFileSync(

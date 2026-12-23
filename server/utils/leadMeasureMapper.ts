@@ -7,7 +7,7 @@ import type {
   LeadMeasureMonthInfo,
   LeadMeasureOctoberDetail,
 } from '../../app/data/leadmeasure/types.ts'
-import { normalizeEstateKey } from '../../app/utils/leadMeasureWorkbookParser.ts'
+import { getLeadMeasureEvaluationMetric, normalizeEstateKey, parseLeadMeasureWeekHeader } from '../../app/utils/leadMeasureWorkbookParser.ts'
 import { ProductionApiError } from './productionApiError.ts'
 
 export type LeadMeasureSheetCell = string | number | boolean | null | undefined
@@ -274,16 +274,28 @@ export function mapLeadMeasureSheets(
     return parseEvaluationSheetMonth(a.sheetName) - parseEvaluationSheetMonth(b.sheetName)
   })
   const latestEvaInput = sortedEvaInputs[sortedEvaInputs.length - 1]!
-  const evaRows = latestEvaInput.values
+  const octoberInput = sortedEvaInputs.findLast(input => parseEvaluationSheetMonth(input.sheetName) === 10)
+  const evaRows = octoberInput?.values ?? []
   const row5 = evaRows[4] || [] // Header row 5 (0-indexed 4)
 
   // Select the latest available source for each monthly average. A later
   // evaluation sheet may carry the complete Jan-Nov average columns, while
   // earlier sheets remain the fallback for months not repeated later.
   const monthlySources = new Map<number, { input: LeadMeasureSheetInput; colIdx: number }>()
+  const weeklySources = new Map<string, { input: LeadMeasureSheetInput; colIdx: number; month: number; week: number; ownMonth: boolean }>()
   for (const input of sortedEvaInputs) {
     const sourceRow5 = input.values[4] || []
+    const sheetMonth = parseEvaluationSheetMonth(input.sheetName)
     sourceRow5.forEach((val, colIdx) => {
+      const weekly = parseLeadMeasureWeekHeader(val, sheetMonth)
+      if (weekly) {
+        const key = `${weekly.month}-${weekly.week}`
+        const ownMonth = weekly.month === sheetMonth
+        if (ownMonth || !weeklySources.get(key)?.ownMonth) {
+          weeklySources.set(key, { input, colIdx, ...weekly, ownMonth })
+        }
+        return
+      }
       const v = String(val || '').trim()
       if (!v.startsWith('Rata"') || v.includes('MG-') || v.toUpperCase().includes('MGG')) return
       const mStr = v.replace('Rata"', '').trim().toUpperCase()
@@ -308,9 +320,9 @@ export function mapLeadMeasureSheets(
   let colMg1 = -1
   let colMg2 = -1
   row5.forEach((val, colIdx) => {
-    const v = String(val || '').trim().toUpperCase()
-    if (v.includes('MG-1') || v.includes('OKT MG-1')) colMg1 = colIdx
-    if (v.includes('MG-2') || v.includes('OKT MG-2')) colMg2 = colIdx
+    const weekly = parseLeadMeasureWeekHeader(val, 10)
+    if (weekly?.month === 10 && weekly.week === 1) colMg1 = colIdx
+    if (weekly?.month === 10 && weekly.week === 2) colMg2 = colIdx
   })
 
   // Detect estate row starts for the authoritative detail sheet.
@@ -371,11 +383,18 @@ export function mapLeadMeasureSheets(
 
   }
 
-  // Extract one authoritative monthly observation per month. If the latest
-  // sheet does not repeat an earlier average, use the newest sheet that does.
-  for (const [mIdx, monthlySource] of monthlySources.entries()) {
-    const sourceRows = monthlySource.input.values
+  // Prefer a week's own evaluation sheet over carry-over headers on later sheets.
+  const summaries = [
+    ...Array.from(monthlySources, ([month, source]) => ({ ...source, month, week: null })),
+    ...weeklySources.values(),
+  ]
+  for (const { input, colIdx, month, week } of summaries) {
+    const sourceRows = input.values
     const sourceEstateStarts = detectEstateRowStarts(sourceRows, estates)
+    const periodType = week == null ? 'monthly' : 'weekly'
+    const monthKey = `${reportingYear}-${String(month).padStart(2, '0')}`
+    const periodKey = week == null ? monthKey : `${monthKey}-W${week}`
+    const periodLabel = week == null ? MONTH_NAMES[month - 1]! : `MG-${week}`
 
     for (const item of sourceEstateStarts) {
       const { row: startRow, estate } = item
@@ -388,34 +407,24 @@ export function mapLeadMeasureSheets(
         const colB = String(row[1] || '').trim()
         if (colA && colB) curSection = colB
 
-        let metricCode: LeadMeasureMetricCode | null = null
-        if (curSection.includes('Produksi') && colB.includes('Hari Kerja Efektif (HKE) (%)')) {
-          metricCode = 'production_achievement_pct'
-        } else if (curSection.includes('HKO Sadap') && colB.includes('Hari Kerja Efektif (HKE) (%)')) {
-          metricCode = 'tapping_day_achievement_pct'
-        } else if (curSection.includes('Per Tapper') && colB.includes('Hari Kerja Efektif (HKE)')) {
-          metricCode = 'productivity_per_tapper'
-        } else if ((curSection.includes('KKK') || curSection.includes('DRC')) && colB.includes('Hari Kerja Efektif (HKE)')) {
-          metricCode = 'drc_pct'
-        }
-
+        const metricCode = getLeadMeasureEvaluationMetric(curSection, colB)
         if (!metricCode) continue
-        const val = parseLeadMeasureNumber(row[monthlySource.colIdx])
+        const val = parseLeadMeasureNumber(row[colIdx])
         observations.push({
-          id: `${estate.estateId}-${metricCode}-${reportingYear}-${String(mIdx).padStart(2, '0')}-monthly`,
+          id: `${estate.estateId}-${metricCode}-${periodKey}-${periodType}`,
           estateId: estate.estateId,
           estateName: estate.estateName,
           reportingYear,
           metricCode,
-          periodType: 'monthly',
-          periodKey: `${reportingYear}-${String(mIdx).padStart(2, '0')}`,
-          periodIndex: mIdx,
-          periodLabel: MONTH_NAMES[mIdx - 1] || String(mIdx),
+          periodType,
+          periodKey,
+          periodIndex: week ?? month,
+          periodLabel,
           value: val,
           unit: metricCode === 'productivity_per_tapper' ? 'kg/OHK' : '%',
           measurementBasis: 'working_day',
-          sourceSheet: monthlySource.input.sheetName,
-          sourceReference: `R${r + 1}C${monthlySource.colIdx + 1}`,
+          sourceSheet: input.sheetName,
+          sourceReference: `R${r + 1}C${colIdx + 1}`,
           dataStatus: val != null ? 'valid' : 'missing',
         })
       }
@@ -426,6 +435,7 @@ export function mapLeadMeasureSheets(
   const availableMonthsMap = new Map<number, LeadMeasureMonthInfo>()
   const sourceMonthIndexes = new Set<number>([
     ...monthlySources.keys(),
+    ...Array.from(weeklySources.values(), source => source.month),
     ...sortedMasterInputs.map((input) => parseEvaluationSheetMonth(input.sheetName)),
   ])
   for (const mIdx of sourceMonthIndexes) {

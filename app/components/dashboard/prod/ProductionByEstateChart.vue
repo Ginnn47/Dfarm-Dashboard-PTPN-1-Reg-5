@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import VChart from 'vue-echarts'
 import type { AfdelingAggregate, EstateAggregate } from '~/data/production/types'
+import { OCEAN_EARTHY_GLOW } from '~/utils/oceanEarthyGlow'
 
 type ChartItem = EstateAggregate | AfdelingAggregate
 
@@ -74,16 +75,6 @@ const segmentPayload = computed(() => {
     otherTotal: remainingActual,
   }
 })
-
-// Color Palette: Ocean Earthy Glow
-const OCEAN_EARTHY_GLOW = [
-  '#2A9D8F', 
-  '#287271', 
-  '#E9C46A', 
-  '#8AB17D', 
-  '#F4A261', 
-  '#F0E3D8',
-]
 
 const option = computed(() => {
   const { slices, otherItems } = segmentPayload.value

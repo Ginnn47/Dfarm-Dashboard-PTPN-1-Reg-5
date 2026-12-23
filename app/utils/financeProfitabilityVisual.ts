@@ -5,7 +5,7 @@ const MATRIX_ESTATES: Record<FinanceCommodity, readonly string[]> = {
   karet: ['Pasewaran', 'Sungai Lembu', 'Sumber Jambe', 'Kalikempit', 'Kendeng Lembu', 'Malangsari',
     'Silosanen', 'Glantangan', 'Kalisanen', 'Banjarsari', 'Zeelandia', 'Gunung Gambir', 'Pancursari', 'Ngrangkah Pawon', 'Tretes'],
   teh: ['Kertowono', 'Wonosari'],
-  arabika: ['Pancur Angkrek', 'Blawan', 'Kertowono'],
+  arabika: ['Pancur Angkrek', 'Kertowono'],
   robusta: ['Pasewaran', 'Malangsari', 'Silosanen', 'Banjarsari', 'Gunung Gumitir', 'Bantaran'],
   edelweis: ['Kendeng Lembu'],
   bulk: ['Kendeng Lembu'],

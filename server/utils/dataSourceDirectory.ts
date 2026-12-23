@@ -10,6 +10,7 @@ import {
   DEFAULT_LEAD_MEASURE_MASTER_SHEET_RANGES,
   DEFAULT_LEAD_MEASURE_SHEET_RANGES,
 } from './leadMeasureSourceConfig.ts'
+import { DEFAULT_KAYU_SHEETS } from './kayuSourceConfig.ts'
 
 const STORAGE_KEY = 'directory_v1'
 const VALID_MODULES: readonly DataSourceDirectoryModule[] = [
@@ -38,6 +39,8 @@ export interface DirectoryRuntimeGoogleSheetsConfig {
   production2025SheetsJson?: string | unknown[]
   production2026SpreadsheetId?: string
   production2026SheetsJson?: string | unknown[]
+  kayu2026SpreadsheetId?: string
+  kayu2026SheetsJson?: string | unknown[]
   leadMeasure2026SpreadsheetId?: string
   leadMeasure2026SheetsJson?: string | unknown[]
   leadMeasure2026MasterSheetsJson?: string | unknown[]
@@ -152,6 +155,17 @@ export function buildSeededDirectoryEntries(
       dashboardLabel: 'Produksi Panen',
       dashboardRoute: '/production',
       notes: 'Baseline & histori produksi tahun tanam 2025.',
+    },
+    {
+      id: 'seed-kayu-2026',
+      name: '2026 - LHP Produksi Kayu',
+      spreadsheetIdRaw: cfg.kayu2026SpreadsheetId || e.NUXT_GOOGLE_SHEETS_KAYU2026_SPREADSHEET_ID,
+      sheetsRaw: cfg.kayu2026SheetsJson || e.NUXT_GOOGLE_SHEETS_KAYU2026_SHEETS_JSON,
+      defaultSheets: DEFAULT_KAYU_SHEETS,
+      module: 'production',
+      dashboardLabel: 'Produksi Kayu',
+      dashboardRoute: '/production/kayu',
+      notes: 'LHP Kayu Regional 5: 9 jenis kayu, RKAP, RKO, Rekapitulasi, LHP, Rekap Bulanan, dan Mutu (15 tab).',
     },
     {
       id: 'seed-lead-measure-2026',

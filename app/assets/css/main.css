@@ -115,16 +115,37 @@
 }
 
 /* Expand single-chart scenes to fill 16:9 TV viewport cleanly with crisp native ECharts resize */
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) :has(> x-vue-echarts),
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) :has(> .echarts) {
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) :not([data-presentation-mini-chart]):has(> x-vue-echarts),
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) :not([data-presentation-mini-chart]):has(> .echarts) {
   height: clamp(500px, 72vh, 780px) !important;
   min-height: clamp(500px, 72vh, 780px) !important;
 }
 
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) x-vue-echarts,
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]) .echarts {
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) x-vue-echarts,
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) .echarts {
   height: 100% !important;
   min-height: clamp(500px, 72vh, 780px) !important;
+}
+
+/* Keep Kayu Trend + Sorotan Rendemen balanced above the floating TV toolbar */
+.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> x-vue-echarts),
+.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> .echarts) {
+  height: clamp(420px, 56vh, 560px) !important;
+  min-height: clamp(420px, 56vh, 560px) !important;
+}
+
+.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > x-vue-echarts,
+.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > .echarts {
+  height: 100% !important;
+  min-height: clamp(420px, 56vh, 560px) !important;
+}
+
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"] [data-presentation-mini-chart],
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"] [data-presentation-mini-chart] x-vue-echarts,
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"] [data-presentation-mini-chart] .echarts {
+  height: 145px !important;
+  min-height: 145px !important;
+  max-height: 145px !important;
 }
 
 .presentation-stage-active [data-presentation-scene^="fin-"][data-presentation-focused="true"] {
@@ -180,6 +201,10 @@
 .presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-tooltip {
   top: 2rem;
   bottom: auto;
+}
+
+.presentation-stage-active [data-presentation-scene="fin-sum-ratio"] .finance-ratio-tooltip[data-presentation-tooltip-open="true"] {
+  display: block;
 }
 
 @media (min-width: 768px) {

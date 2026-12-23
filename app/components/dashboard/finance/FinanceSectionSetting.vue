@@ -117,7 +117,11 @@ const profitCoverage = computed(() => props.view.kind === 'summary'
 const sourceNotices = computed(() => {
   const view = props.view
   if (view.kind !== 'summary') return []
-  return [...new Set([...view.data.sourceWarnings, ...(view.costData?.sourceWarnings ?? [])].filter(Boolean))]
+  return [...new Set([
+    ...view.data.sourceWarnings,
+    ...(view.costData?.sourceWarnings ?? []),
+    ...(view.julySummary?.data.payload.profitComposition.sourceWarnings ?? []),
+  ].filter(Boolean))]
 })
 
 const FINANCE_KPI_VISUALS = {
@@ -302,6 +306,7 @@ function profitLossKpis(data: FinanceSummaryData, meta?: FinancePeriodMeta): Met
           <li v-for="notice in sourceNotices" :key="notice">{{ notice }}</li>
         </ul>
         <p><strong>Periode Profit &amp; Loss.</strong> Data efektif Januari–Juli 2026 meski filter global berbeda.</p>
+        <p><strong>Donut kontribusi.</strong> Revenue memakai EVA Januari–Juli. Cost Performance memakai LM13 pada periode aktif. Sudut irisan menunjukkan porsi dalam kelompok positif atau negatif yang dipilih, sementara angka di tengah menunjukkan nilai bersih.</p>
         <p v-for="paragraph in profitCoverage" :key="paragraph.title"><strong>{{ paragraph.title }}.</strong> {{ paragraph.text }}</p>
         <p>Nilai yang belum tersedia dibedakan dari nol.</p>
       </div>

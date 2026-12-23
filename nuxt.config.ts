@@ -14,6 +14,8 @@ export default defineNuxtConfig({
       production2025SheetsJson: '',
       production2026SpreadsheetId: '',
       production2026SheetsJson: '',
+      kayu2026SpreadsheetId: runtimeEnv.NUXT_GOOGLE_SHEETS_KAYU2026_SPREADSHEET_ID || '',
+      kayu2026SheetsJson: runtimeEnv.NUXT_GOOGLE_SHEETS_KAYU2026_SHEETS_JSON || '',
       leadMeasure2026SpreadsheetId: '',
       leadMeasure2026SheetsJson: '',
       leadMeasure2026MasterSheetsJson: '',
@@ -79,6 +81,13 @@ export default defineNuxtConfig({
   },
 
   vite: {
+    // Nitro resolves shared modules after the SSR build. Keep their absolute
+    // paths so relocated SSR chunks in Nuxt's cache can still resolve them.
+    build: {
+      rolldownOptions: {
+        makeAbsoluteExternalsRelative: false,
+      },
+    },
     plugins: [
       {
         name: 'vite-plugin-app-manifest-fallback',

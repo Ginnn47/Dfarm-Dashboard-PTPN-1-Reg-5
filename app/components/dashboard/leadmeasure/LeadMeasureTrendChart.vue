@@ -6,18 +6,19 @@ import { MarkPointComponent } from 'echarts/components'
 use([MarkPointComponent])
 import ChartCard from '../reusable/ChartCard.vue'
 import { Blockchain04Icon } from '@hugeicons/core-free-icons'
-import type { LeadMeasureMetricCardData } from '~/data/leadmeasure/types'
+import { LEAD_MEASURE_PERIOD_LABELS, type LeadMeasureMetricCardData, type LeadMeasurePeriodType } from '~/data/leadmeasure/types'
 
 const props = defineProps<{
   trendOption: any
   cards: LeadMeasureMetricCardData[]
-  viewMode: 'monthly' | 'daily'
+  viewMode: LeadMeasurePeriodType
   selectedEstateName: string
 }>()
 
 const emit = defineEmits<{
   (e: 'select-day', day: number, metricCode?: string): void
   (e: 'select-month', month: number): void
+  (e: 'select-week', week: number): void
 }>()
 
 const chartRef = ref<any>(null)
@@ -25,7 +26,7 @@ const chartRef = ref<any>(null)
 let lastEmittedKey = ''
 let lastEmitTime = 0
 
-function emitSelection(type: 'day' | 'month', val: number, metricCode?: string) {
+function emitSelection(type: 'day' | 'month' | 'week', val: number, metricCode?: string) {
   const key = `${type}:${val}:${metricCode || ''}`
   const now = Date.now()
   if (lastEmittedKey === key && now - lastEmitTime < 300) return
@@ -33,6 +34,8 @@ function emitSelection(type: 'day' | 'month', val: number, metricCode?: string) 
   lastEmitTime = now
   if (type === 'day') {
     emit('select-day', val, metricCode)
+  } else if (type === 'week') {
+    emit('select-week', val)
   } else {
     emit('select-month', val)
   }
@@ -40,6 +43,11 @@ function emitSelection(type: 'day' | 'month', val: number, metricCode?: string) 
 
 function handleChartClick(params: any) {
   if (!params) return
+  if (props.viewMode === 'weekly') {
+    const week = /^MG-([1-5])$/.exec(String(params.name || params.value))
+    if (week) emitSelection('week', Number(week[1]))
+    return
+  }
 
   let metricCode: string | undefined
   if (params.seriesName === '% Produksi') metricCode = 'production_achievement_pct'
@@ -130,7 +138,10 @@ const metricPillStyles: Record<string, { dot: string; text: string; bg: string; 
 <template>
   <ChartCard
     title="Tren Kinerja 4 Lead Measure"
-    :description="`Dinamika 4 indikator efektivitas penyadapan karet secara simultan pada ${selectedEstateName} ? Mode ${viewMode === 'monthly' ? 'Bulanan' : 'Harian'}`"
+    :description="`${selectedEstateName} · Mode ${LEAD_MEASURE_PERIOD_LABELS[viewMode]}`"
+    :state="trendOption ? 'populated' : 'empty'"
+    empty-title="Data mingguan belum tersedia"
+    empty-description="Pilih bulan atau kebun lain yang memiliki rekap mingguan."
     :icon="Blockchain04Icon"
     icon-tone="emerald"
   >

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useElementSize } from '@vueuse/core'
 import VChart from 'vue-echarts'
 import type { MonthlyAggregate } from '~/data/production/types'
 
@@ -8,6 +9,11 @@ const props = defineProps<{
   fullData?: MonthlyAggregate[]
   selectedMonth?: number | null
 }>()
+
+const chartViewport = ref<HTMLElement | null>(null)
+const { width: viewportWidth } = useElementSize(chartViewport)
+const gridLeft = 52
+const gridRight = 28
 
 // Spotlight mode applies when a single month is targeted (e.g. Januari-Januari, start === end, or single month data)
 const isSpotlight = computed(() => {
@@ -59,19 +65,54 @@ const spotlightAchievement = computed(() => {
   return '-'
 })
 
-function formatChartValue(val: number | null | undefined): string {
-  if (val == null || isNaN(val)) return '-'
-  if (val === 0) return '0'
-  const abs = Math.abs(val)
-  let formatted = ''
-  if (abs >= 1_000_000) {
-    formatted = (abs / 1_000_000).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' Juta'
-  } else if (abs >= 1_000) {
-    formatted = (abs / 1_000).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + 'K'
-  } else {
-    formatted = Math.round(abs).toLocaleString('id-ID')
+const integerTonnes = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
+const compactTonnes = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+const preciseTonnes = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 })
+
+function formatTonnes(kg: number, precise = false): string {
+  const formatter = precise || Math.abs(kg) < 1_000 ? preciseTonnes : compactTonnes
+  return `${formatter.format(kg / 1_000)} ton`
+}
+
+function formatPointTonnes(kg: number): string {
+  const tonnes = kg / 1_000
+  const abs = Math.abs(tonnes)
+  const formatter = abs >= 100 ? integerTonnes : abs >= 1 ? compactTonnes : preciseTonnes
+  return `${formatter.format(tonnes)} ton`
+}
+
+const labelColumnWidth = computed(() => {
+  const labelLengths = displayData.value.flatMap(({ actual, rkap }) =>
+    [actual, rkap].map(value => value == null ? 0 : formatPointTonnes(value).length),
+  )
+  return Math.max(50, Math.max(0, ...labelLengths) * 5.8 + 8)
+})
+const plotColumnWidth = computed(() => {
+  const count = Math.max(1, displayData.value.length)
+  const plotWidth = Math.max(1, viewportWidth.value - gridLeft - gridRight)
+  return plotWidth / count
+})
+const staggerHorizontalLabels = computed(() =>
+  !isSpotlight.value && plotColumnWidth.value < labelColumnWidth.value,
+)
+
+function pointLabel(value: number | null, index: number, above: boolean, color: string) {
+  const lastIdx = displayData.value.length - 1
+  const staggerOffset = staggerHorizontalLabels.value && index % 2 === 1 ? 17 : 7
+  return {
+    show: value != null,
+    position: above ? 'top' : 'bottom',
+    distance: staggerOffset,
+    rotate: 0,
+    align: index === 0 ? 'left' : index === lastIdx ? 'right' : 'center',
+    formatter: value == null ? '' : formatPointTonnes(value),
+    color,
+    fontSize: 9,
+    fontWeight: 600,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderRadius: 3,
+    padding: [1, 2.5],
   }
-  return val < 0 ? '-' + formatted : formatted
 }
 
 const option = computed(() => {
@@ -85,7 +126,8 @@ const option = computed(() => {
   const months = dList.map((d) => d.monthLabel.slice(0, 3))
 
   const maxVal = Math.max(...dList.map((d) => Math.max(d.actual ?? 0, d.rkap ?? 0)), 0)
-  const chartMax = Math.ceil(Math.max(maxVal, act || 0, rkp || 0, 1000) * 1.25)
+  const headroom = !isSpot ? 1.32 : 1.25
+  const chartMax = Math.ceil(Math.max(maxVal, act || 0, rkp || 0, 1000) * headroom)
 
   // Spotlight Band: vertical translucent capsule behind the spotlighted month
   const spotlightBandData = dList.map((_, idx) => (isSpot && idx === sIdx ? chartMax * 0.94 : null))
@@ -112,6 +154,7 @@ const option = computed(() => {
     }
     return {
       value: d.actual,
+      label: pointLabel(d.actual, idx, d.rkap == null || (d.actual ?? 0) >= d.rkap, '#166534'),
       symbol: 'circle',
       symbolSize: 6,
       itemStyle: { color: '#16a34a' },
@@ -138,6 +181,7 @@ const option = computed(() => {
     }
     return {
       value: d.rkap,
+      label: pointLabel(d.rkap, idx, d.actual == null || (d.rkap ?? 0) > d.actual, '#92400e'),
       symbol: 'circle',
       symbolSize: 6,
       itemStyle: { color: '#f59e0b' },
@@ -198,13 +242,14 @@ const option = computed(() => {
       markLineData.push([
         { coord: [sMonth, rkp], symbol: 'none', lineStyle: { color: '#f59e0b', width: 1.5, type: 'solid' } },
         {
-          coord: [leaderMonth, rkp * 1.04],
+          coord: [leaderMonth, rkp],
           symbol: 'none',
           lineStyle: { color: '#f59e0b', width: 1.5, type: 'solid' },
           label: {
             show: true,
             position: 'end',
-            formatter: formatChartValue(rkp),
+            offset: [0, act != null && rkp <= act ? 9 : -9],
+            formatter: formatTonnes(rkp),
             color: '#d97706',
             fontWeight: 700,
             fontSize: 12,
@@ -218,13 +263,14 @@ const option = computed(() => {
       markLineData.push([
         { coord: [sMonth, act], symbol: 'none', lineStyle: { color: '#16a34a', width: 1.5, type: 'solid' } },
         {
-          coord: [leaderMonth, act * 1.05],
+          coord: [leaderMonth, act],
           symbol: 'none',
           lineStyle: { color: '#16a34a', width: 1.5, type: 'solid' },
           label: {
             show: true,
             position: 'end',
-            formatter: formatChartValue(act),
+            offset: [0, rkp != null && act < rkp ? 9 : -9],
+            formatter: formatTonnes(act),
             color: '#15803d',
             fontWeight: 700,
             fontSize: 12,
@@ -301,6 +347,7 @@ const option = computed(() => {
   return {
     tooltip: {
       trigger: 'axis',
+      confine: true,
       backgroundColor: '#fff',
       borderColor: '#e2e8f0',
       borderWidth: 1,
@@ -316,12 +363,12 @@ const option = computed(() => {
         html += `<div style="display:flex;align-items:center;gap:6px;margin-top:3px">
           <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a34a"></span>
           <span style="flex:1">Realisasi</span>
-          <span style="font-weight:600">${realVal == null ? 'Tidak tersedia' : Math.round(realVal).toLocaleString('id-ID') + ' Kg'}</span>
+          <span style="font-weight:600">${realVal == null ? 'Tidak tersedia' : formatTonnes(realVal, true)}</span>
         </div>`
         html += `<div style="display:flex;align-items:center;gap:6px;margin-top:3px">
           <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f59e0b"></span>
           <span style="flex:1">RKAP</span>
-          <span style="font-weight:600">${rkapVal == null ? 'Tidak tersedia' : Math.round(rkapVal).toLocaleString('id-ID') + ' Kg'}</span>
+          <span style="font-weight:600">${rkapVal == null ? 'Tidak tersedia' : formatTonnes(rkapVal, true)}</span>
         </div>`
 
         if (realVal != null && rkapVal != null) {
@@ -330,7 +377,7 @@ const option = computed(() => {
           const diff = actNum - rkpNum
           const ach = rkpNum > 0 ? ((actNum / rkpNum) * 100).toFixed(1).replace('.', ',') : 'Tidak tersedia'
           html += `<div style="border-top:1px solid #e2e8f0;margin-top:6px;padding-top:6px;font-size:11px;color:#64748b">
-            Variance: <span style="color:${diff >= 0 ? '#059669' : '#dc2626'};font-weight:600">${diff >= 0 ? '+' : ''}${Math.round(diff).toLocaleString('id-ID')} Kg</span>
+            Variance: <span style="color:${diff >= 0 ? '#059669' : '#dc2626'};font-weight:600">${diff >= 0 ? '+' : ''}${formatTonnes(diff, true)}</span>
             &nbsp;|&nbsp; Achievement: <span style="font-weight:600">${ach}${ach === 'Tidak tersedia' ? '' : '%'}</span>
           </div>`
         }
@@ -341,10 +388,10 @@ const option = computed(() => {
       show: false,
     },
     grid: {
-      left: 60,
-      right: isSpot ? 65 : 25,
-      top: 25,
-      bottom: 30,
+      left: gridLeft,
+      right: isSpot ? 65 : gridRight,
+      top: staggerHorizontalLabels.value ? 36 : 26,
+      bottom: isSpot ? 30 : staggerHorizontalLabels.value ? 50 : 44,
     },
     xAxis: {
       type: 'category',
@@ -354,6 +401,7 @@ const option = computed(() => {
       axisLabel: {
         color: '#64748b',
         fontSize: 11,
+        margin: isSpot ? 8 : staggerHorizontalLabels.value ? 26 : 20,
         formatter: (val: string) => (isSpot && val === sMonth ? '{highlight|' + val + '}' : val),
         rich: {
           highlight: {
@@ -368,6 +416,9 @@ const option = computed(() => {
     },
     yAxis: {
       type: 'value',
+      name: 'ton',
+      nameTextStyle: { color: '#64748b' },
+      nameGap: 8,
       min: 0,
       max: chartMax,
       splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
@@ -376,12 +427,7 @@ const option = computed(() => {
       axisLabel: {
         color: '#94a3b8',
         fontSize: 11,
-        formatter: (v: number) =>
-          v >= 1_000_000
-            ? `${(v / 1_000_000).toFixed(1)}M`
-            : v >= 1_000
-              ? `${(v / 1_000).toFixed(0)}K`
-              : String(v),
+        formatter: (v: number) => preciseTonnes.format(v / 1_000),
       },
     },
     series: seriesList,
@@ -392,7 +438,9 @@ const option = computed(() => {
 
 <template>
   <div class="space-y-2">
-    <VChart :option="option" autoresize style="height: 300px" />
+    <div ref="chartViewport" class="min-w-0">
+      <VChart :option="option" autoresize style="height: 300px" />
+    </div>
 
     <!-- Bottom Row: Legend on Left + Dynamic Capaian Summary on Right -->
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100/90 pt-2.5 px-1 text-xs">
@@ -414,5 +462,6 @@ const option = computed(() => {
         </span>
       </div>
     </div>
+
   </div>
 </template>

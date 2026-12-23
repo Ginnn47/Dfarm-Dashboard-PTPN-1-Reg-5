@@ -10,6 +10,7 @@ export type LeadMeasureMetricCode =
   | 'drc_pct'                      // DRC (%)
 
 export type LeadMeasurePeriodType = 'monthly' | 'daily' | 'weekly'
+export const LEAD_MEASURE_PERIOD_LABELS = { monthly: 'Bulanan', weekly: 'Mingguan', daily: 'Harian' } as const
 export type LeadMeasureMeasurementBasis = 'working_day' | 'weekend_holiday' | 'all'
 export type LeadMeasureDataStatus = 'valid' | 'missing' | 'requires_review'
 
@@ -75,7 +76,7 @@ export interface LeadMeasureObservation {
   metricCode: LeadMeasureMetricCode
   periodType: LeadMeasurePeriodType
   periodKey: string // e.g. '2026-01' (monthly), '2026-09-15' (daily), '2026-09-W1' (weekly)
-  periodIndex: number // 1..12 (month) or 1..31 (day)
+  periodIndex: number // 1..12 (month), 1..31 (day), or 1..5 (week of month)
   periodLabel: string // e.g. 'Jan', '15 Sep', 'Sep Mg-1'
   value: number | null
   unit: string

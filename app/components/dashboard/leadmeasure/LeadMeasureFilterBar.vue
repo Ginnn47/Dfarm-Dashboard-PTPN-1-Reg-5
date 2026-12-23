@@ -7,7 +7,7 @@ import {
   CheckmarkCircle02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import type { LeadMeasurePeriodType } from '~/data/leadmeasure/types'
+import { LEAD_MEASURE_PERIOD_LABELS, type LeadMeasurePeriodType } from '~/data/leadmeasure/types'
 
 const props = defineProps<{
   estateOptions: Array<{ value: string; label: string }>
@@ -219,26 +219,19 @@ const daysInActiveMonth = computed(() => {
       <!-- 2. Period Mode — Segmented Switch (lg:col-span-3) -->
       <div class="space-y-1.5 lg:col-span-3">
         <label class="block text-xs font-semibold text-slate-600">Mode Periode</label>
-        <div class="flex items-center rounded-2xl border border-slate-200 bg-slate-100 p-1">
+        <div class="flex items-center rounded-2xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Mode Periode">
           <button
+            v-for="(label, mode) in LEAD_MEASURE_PERIOD_LABELS"
+            :key="mode"
             type="button"
             class="flex-1 rounded-xl py-2 text-xs font-bold transition-all text-center cursor-pointer"
-            :class="viewMode === 'monthly'
+            :aria-pressed="viewMode === mode"
+            :class="viewMode === mode
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'"
-            @click="viewMode = 'monthly'"
+            @click="viewMode = mode"
           >
-            Bulanan
-          </button>
-          <button
-            type="button"
-            class="flex-1 rounded-xl py-2 text-xs font-bold transition-all text-center cursor-pointer"
-            :class="viewMode === 'daily'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'"
-            @click="viewMode = 'daily'"
-          >
-            Harian
+            {{ label }}
           </button>
         </div>
       </div>

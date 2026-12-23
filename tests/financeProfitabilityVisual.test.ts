@@ -22,13 +22,13 @@ test('profitability matrix limits estate identities to the approved commodity pa
   })
   const input = [source('edelweis', ' Kebun KENDENG  LEMBU '), source('edelweis', 'Bantaran'),
     source('teh', 'Gunung Gambir'), source('robusta', 'Bantaran'), source('arabika', 'Kalisat Jampit'),
-    source('arabika', 'Blawan', { reportingEntity: { kind: 'group' } })]
+    source('arabika', 'Blawan')]
   const rows = selectProfitabilityMatrixRows(input)
-  assert.equal(rows.length, 28)
+  assert.equal(rows.length, 27)
   assert.deepEqual(rows.filter((row) => row.commodity === 'teh').map((row) => row.estateName), ['Kertowono', 'Wonosari'])
   assert.deepEqual(rows.filter((row) => row.commodity === 'edelweis').map((row) => row.estateName), ['Kendeng Lembu'])
   assert.equal(rows.find((row) => row.commodity === 'edelweis')?.grossProfit.real, 0)
-  assert.equal(rows.find((row) => row.estateName === 'Blawan')?.grossProfit.real, null)
+  assert.deepEqual(rows.filter((row) => row.commodity === 'arabika').map((row) => row.estateName), ['Pancur Angkrek', 'Kertowono'])
   assert.equal(rows.some((row) => row.estateName === 'Kalisat Jampit'), false)
   assert.deepEqual(selectProfitabilityMatrixRows(input, { selectedCommodity: 'robusta', selectedEstate: '7K09' })
     .map((row) => row.estateName), ['Bantaran'])

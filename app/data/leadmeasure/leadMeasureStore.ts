@@ -30,7 +30,7 @@ interface CompactStoragePayload {
   validationIssues: any[]
   reconciliation?: any
   octoberDetails?: any
-  // Each tuple: [estateId, metricIndex (0..3), isMonthly (0: m, 1: d), periodKey, periodIndex, periodLabel, value]
+  // Each tuple: [estateId, metricIndex, periodType (0: monthly, 1: daily, 2: weekly), periodKey, periodIndex, periodLabel, value]
   cObs: Array<[string, number, number, string, number, string, number | null]>
 }
 
@@ -49,7 +49,7 @@ function serializeDataset(data: LeadMeasureDataset): string {
     cObs: data.observations.map((o) => [
       o.estateId,
       COMPACT_METRICS.indexOf(o.metricCode as any),
-      o.periodType === 'monthly' ? 0 : 1,
+      o.periodType === 'monthly' ? 0 : o.periodType === 'weekly' ? 2 : 1,
       o.periodKey,
       o.periodIndex,
       o.periodLabel,
@@ -77,19 +77,19 @@ function deserializeDataset(raw: string): LeadMeasureDataset | null {
       const observations: LeadMeasureObservation[] = parsed.cObs.map((tuple: any) => {
         const estateId = tuple[0]
         const metricCode = COMPACT_METRICS[tuple[1]] || 'production_achievement_pct'
-        const isMonthly = tuple[2] === 0
+        const periodType = tuple[2] === 0 ? 'monthly' : tuple[2] === 2 ? 'weekly' : 'daily'
         const periodKey = tuple[3]
         const periodIndex = tuple[4]
         const periodLabel = tuple[5]
         const value = tuple[6]
 
         return {
-          id: `${estateId}-${metricCode}-${periodKey}-${isMonthly ? 'monthly' : 'daily'}`,
+          id: `${estateId}-${metricCode}-${periodKey}-${periodType}`,
           estateId,
           estateName: estateMap.get(estateId) || estateId,
           reportingYear: parsed.reportingYear || 2026,
           metricCode,
-          periodType: isMonthly ? 'monthly' : 'daily',
+          periodType,
           periodKey,
           periodIndex,
           periodLabel,

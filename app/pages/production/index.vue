@@ -27,6 +27,7 @@ import DataLoadingState from '~/components/dashboard/reusable/DataLoadingState.v
 import HeaderGlobal from '~/components/dashboard/reusable/HeaderGlobal.vue'
 import FilterGlobal, { type FilterChip, type FilterField } from '~/components/dashboard/reusable/FilterGlobal.vue'
 import MetricCardGrid from '~/components/dashboard/reusable/MetricCardGrid.vue'
+import KayuNavigation from '~/components/dashboard/newcomodity/KayuNavigation.vue'
 import type { MetricCardItem } from '~/components/dashboard/reusable/MetricCard.vue'
 import { onMounted, onBeforeUnmount, computed, ref, watch, nextTick } from 'vue'
 import { usePresentationMode } from '~/composables/usePresentationMode'
@@ -356,7 +357,10 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- SCENE P2: Tren Produksi + Sorotan Analisis -->
-      <section data-animate-section data-presentation-scene="prod-trend" data-presentation-stage="chart" class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_260px]">
+      <section
+        data-animate-section data-presentation-scene="prod-trend" data-presentation-stage="chart"
+        class="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_220px]"
+      >
         <DashboardReusableChartCard
           title="Tren Produksi"
           :icon="Chart02Icon"
@@ -383,15 +387,15 @@ onBeforeUnmount(() => {
         </DashboardReusableChartCard>
         
         <aside
-          class="overflow-hidden rounded-xl border border-emerald-800 bg-[#006e2d] p-5 text-white shadow-sm"
+          class="overflow-hidden rounded-xl border border-emerald-800 bg-[#006e2d] p-4 text-white shadow-sm"
           style="background-image: linear-gradient(135deg, rgba(0, 62, 28, 0.78), rgba(0, 83, 41, 0.48)), url('/images/emerald-gold-botanical-waves.png'); background-position: 22% center; background-size: cover"
           aria-label="Analytical highlights"
         >
-          <div class="flex items-center gap-2"><HugeiconsIcon :icon="Activity04Icon" :size="24" :stroke-width="2.2" class="text-amber-200" /><p class="text-xs font-bold uppercase tracking-[0.14em] text-amber-200">Sorotan analisis</p></div>
-          <dl class="mt-5 space-y-5">
-            <div class="border-b border-white/15 pb-5"><dt class="flex items-center gap-2 text-xs text-amber-200/75"><HugeiconsIcon :icon="TrendingUpIcon" :size="16" :stroke-width="2.2" class="text-amber-200 shrink-0" />Puncak produksi</dt><dd class="mt-1 text-lg font-semibold">{{ peakMonth?.monthLabel || 'Tidak tersedia' }}</dd><p class="mt-1 text-xs text-emerald-100/70">{{ formatCompact(peakMonth?.actual) }} realisasi</p></div>
-            <div class="border-b border-white/15 pb-5"><dt class="flex items-center gap-2 text-xs text-amber-200/75"><HugeiconsIcon :icon="City02Icon" :size="16" :stroke-width="2.2" class="text-amber-200 shrink-0" />Kebun teratas</dt><dd class="mt-1 text-lg font-semibold">{{ leadingEstate?.estate || 'Tidak tersedia' }}</dd><p class="mt-1 text-xs text-emerald-100/70">{{ formatCompact(leadingEstate?.actual) }} realisasi</p></div>
-            <div><dt class="flex items-center gap-2 text-xs text-amber-200/75"><HugeiconsIcon :icon="AlertCircleIcon" :size="16" :stroke-width="2.2" class="text-amber-200 shrink-0" />Perlu ditinjau</dt><dd class="mt-1 text-lg font-semibold">{{ belowTargetEstates }} kebun</dd><p class="mt-1 text-xs text-emerald-100/70">Memiliki selisih negatif terhadap RKAP pada konteks filter.</p></div>
+          <div class="flex items-center gap-2"><HugeiconsIcon :icon="Activity04Icon" :size="20" :stroke-width="2.2" class="text-amber-200 shrink-0" /><p class="text-[11px] font-bold uppercase tracking-[0.12em] text-amber-200">Sorotan analisis</p></div>
+          <dl class="mt-4 space-y-4">
+            <div class="border-b border-white/15 pb-4"><dt class="flex items-center gap-1.5 text-xs text-amber-200/75"><HugeiconsIcon :icon="TrendingUpIcon" :size="15" :stroke-width="2.2" class="text-amber-200 shrink-0" />Puncak produksi</dt><dd class="mt-1 text-base font-semibold">{{ peakMonth?.monthLabel || 'Tidak tersedia' }}</dd><p class="mt-0.5 text-[11px] text-emerald-100/75">{{ formatCompact(peakMonth?.actual) }} realisasi</p></div>
+            <div class="border-b border-white/15 pb-4"><dt class="flex items-center gap-1.5 text-xs text-amber-200/75"><HugeiconsIcon :icon="City02Icon" :size="15" :stroke-width="2.2" class="text-amber-200 shrink-0" />Kebun teratas</dt><dd class="mt-1 text-base font-semibold leading-snug">{{ leadingEstate?.estate || 'Tidak tersedia' }}</dd><p class="mt-0.5 text-[11px] text-emerald-100/75">{{ formatCompact(leadingEstate?.actual) }} realisasi</p></div>
+            <div><dt class="flex items-center gap-1.5 text-xs text-amber-200/75"><HugeiconsIcon :icon="AlertCircleIcon" :size="15" :stroke-width="2.2" class="text-amber-200 shrink-0" />Perlu ditinjau</dt><dd class="mt-1 text-base font-semibold">{{ belowTargetEstates }} kebun</dd><p class="mt-0.5 text-[11px] leading-relaxed text-emerald-100/75">Memiliki selisih negatif terhadap RKAP pada konteks filter.</p></div>
           </dl>
         </aside>
       </section>
@@ -483,5 +487,6 @@ onBeforeUnmount(() => {
         </DashboardReusableChartCard>
       </section>
     </template>
+    <KayuNavigation data-animate-section v-if="!isPresentationActive" />
   </div>
 </template>

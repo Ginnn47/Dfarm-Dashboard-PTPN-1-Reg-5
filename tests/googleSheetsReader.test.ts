@@ -105,3 +105,28 @@ test('Google Sheets reader: maps timeout after the configured deadline', async (
     return error instanceof ProductionApiError && error.code === 'SOURCE_TIMEOUT'
   })
 })
+
+test('Google Sheets reader: batch GET preserves range order and rejects incomplete responses', async () => {
+  const ranges = ['Sengon!A1:B2', 'Jabon!A1:B2']
+  let complete = true
+  const reader = new GoogleSheetsReader(config, tokenProvider, {
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input))
+      assert.ok(url.pathname.endsWith('/values:batchGet'))
+      assert.equal(init?.method, 'GET')
+      assert.deepEqual(url.searchParams.getAll('ranges'), ranges)
+      return new Response(JSON.stringify({ valueRanges: complete ? [{ values: [[0]] }, {}] : [{ values: [[0]] }] }))
+    },
+  })
+  assert.deepEqual((await reader.readBatchValues(ranges)).map(result => result.values), [[[0]], []])
+  complete = false
+  await assert.rejects(reader.readBatchValues(ranges), (error: unknown) => error instanceof ProductionApiError && error.code === 'UPSTREAM_RESPONSE_INVALID')
+})
+
+test('Google Sheets reader: deadline also covers stalled response body', async () => {
+  const reader = new GoogleSheetsReader(config, tokenProvider, {
+    timeoutMs: 5, maxRetries: 0,
+    fetchImpl: async () => new Response(new ReadableStream()),
+  })
+  await assert.rejects(reader.readValues(), (error: unknown) => error instanceof ProductionApiError && error.code === 'SOURCE_TIMEOUT')
+})

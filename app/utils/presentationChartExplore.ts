@@ -155,25 +155,28 @@ function isValidDatum(datum: unknown): boolean {
   return false
 }
 
-function findPrimaryChartTarget(anchorId: string): ExploreTarget | null {
-  if (typeof document === 'undefined') return null
+function findChartTargets(anchorId: string): ExploreTarget[] {
+  if (typeof document === 'undefined') return []
   const stage = document.querySelector<HTMLElement>(
     `[data-presentation-scene="${anchorId}"][data-presentation-focused="true"]`,
   )
-  if (!stage) return null
+  if (!stage) return []
 
   const candidates = Array.from(
     stage.querySelectorAll<HTMLElement>('[_echarts_instance_], .echarts-host'),
   )
+  const targets: ExploreTarget[] = []
 
   for (const el of candidates) {
-    if (el.offsetWidth < 140 || el.offsetHeight < 140) continue
+    if (!el.offsetWidth || !el.offsetHeight || el.closest('[aria-hidden="true"]')) continue
     const instance = getInstanceByDom(el)
     if (!instance || instance.isDisposed()) continue
 
     const option = instance.getOption() as {
+      tooltip?: Array<{ show?: boolean }>
       series?: Array<{ type?: string; name?: string; data?: unknown[] }>
     } | null
+    if (!option?.tooltip?.some(tooltip => tooltip.show !== false)) continue
     const seriesList = Array.isArray(option?.series) ? option.series : []
     if (seriesList.length === 0) continue
 
@@ -183,13 +186,13 @@ function findPrimaryChartTarget(anchorId: string): ExploreTarget | null {
     for (let sIdx = 0; sIdx < seriesList.length; sIdx++) {
       const s = seriesList[sIdx]
       if (!s || s.type === 'gauge' || s.type === 'sunburst' || s.type === 'treemap') continue
-      if (!Array.isArray(s.data) || s.data.length < 2) continue
+      if (!Array.isArray(s.data) || !s.data.length) continue
 
       const valid: number[] = []
       for (let dIdx = 0; dIdx < s.data.length; dIdx++) {
         if (isValidDatum(s.data[dIdx])) valid.push(dIdx)
       }
-      if (valid.length < 2) continue
+      if (!valid.length) continue
 
       // Prefer a non-shadow bar/line/pie/scatter series (e.g. Realisasi over RKAP shadow)
       const isShadow = typeof s.name === 'string' && /shadow/i.test(s.name)
@@ -200,16 +203,16 @@ function findPrimaryChartTarget(anchorId: string): ExploreTarget | null {
       }
     }
 
-    if (bestSeriesIdx !== -1 && bestValidIndices.length >= 2) {
-      return {
+    if (bestSeriesIdx !== -1) {
+      targets.push({
         instance,
         seriesIndex: bestSeriesIdx,
         dataIndices: selectExploreIndices(bestValidIndices, 12),
-      }
+      })
     }
   }
 
-  return null
+  return targets
 }
 
 export function clearFocusedChartExplore() {
@@ -239,19 +242,18 @@ export function updateFocusedChartExplore(
 
   if (Date.now() < userHoverUntilMs) return
 
-  const target = findPrimaryChartTarget(anchorId)
-  if (!target) {
-    clearFocusedChartExplore()
-    return
-  }
-
-  const stepIdx = computeExploreStepIndex(elapsedSeconds, totalSceneSeconds, target.dataIndices.length)
+  const targets = findChartTargets(anchorId)
+  const targetCount = targets.length
+  const pointCount = targetCount * Math.max(0, ...targets.map(target => target.dataIndices.length))
+  const stepIdx = computeExploreStepIndex(elapsedSeconds, totalSceneSeconds, pointCount)
   if (stepIdx === null) {
     clearFocusedChartExplore()
     return
   }
 
-  const dataIndex = target.dataIndices[stepIdx]!
+  const target = targets[stepIdx % targetCount]!
+  const pointIndex = Math.floor(stepIdx / targetCount) % target.dataIndices.length
+  const dataIndex = target.dataIndices[pointIndex]!
   if (
     lastApplied
     && lastApplied.instance === target.instance

@@ -360,6 +360,37 @@ test('Lead Measure Mapper: detects reconciliation discrepancy when values differ
   assert.ok(dataset.validationIssues.some((issue) => issue.code === 'RECONCILIATION_DISCREPANCY'))
 })
 
+test('Lead Measure Mapper: published weeks use their header month and preserve zero and missing metrics', () => {
+  const october = createSyntheticEvaProKebun()
+  october[4]![17] = 'Rata" OKT MG-4'
+  october[8]![17] = 44
+  const november = createSyntheticEvaProKebun()
+  november[4]![15] = 'Rata" NOV\nMG-1'
+  november[4]![16] = 'Rata" NOV MG-2'
+  november[4]![17] = 'Rata" OKT MG-4'
+  november[8]![15] = 46
+  november[8]![16] = 55
+  november[8]![17] = 46
+  november[10]![15] = 0
+  november[12]![15] = '7,56'
+  november[14]![15] = '-'
+  const dataset = mapLeadMeasureSheets([
+    { sheetName: 'Sheet6', values: createSyntheticSheet6() },
+    { sheetName: 'EvaProKebun Okt26', values: october },
+    { sheetName: 'EvaProKebun Nov26', values: november },
+    { sheetName: 'Master Prod Okt26', values: createSyntheticMasterProd() },
+  ])
+  const weeks = dataset.observations.filter(obs => obs.estateId === 'kalikempit' && obs.periodType === 'weekly')
+  assert.deepEqual(weeks.filter(obs => obs.periodKey === '2026-11-W1').map(obs => [obs.metricCode, obs.value]), [
+    ['production_achievement_pct', 46], ['tapping_day_achievement_pct', 0],
+    ['productivity_per_tapper', 7.56], ['drc_pct', null],
+  ])
+  const repeated = weeks.filter(obs => obs.periodKey === '2026-10-W4' && obs.metricCode === 'production_achievement_pct')
+  assert.equal(repeated.length, 1)
+  assert.equal(repeated[0]?.value, 44)
+  assert.ok(!weeks.some(obs => obs.periodKey === '2026-11-W4'))
+})
+
 test('Lead Measure Mapper: parseEvaluationSheetMonth correctly identifies all 12 months without EVAPRO-APR false match', () => {
   // CRITICAL REGRESSION: EVAPRO contains APR, so EvaProKebun must not map to April (4)
   assert.equal(parseEvaluationSheetMonth('EvaProKebun Nov26  '), 11, 'EvaProKebun Nov26 must map to November (11), not April (4)')

@@ -24,6 +24,25 @@ const MONTH_NAMES = [
   'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'
 ]
 
+export function parseLeadMeasureWeekHeader(header: unknown, sheetMonth: number) {
+  const text = String(header ?? '').trim().toUpperCase()
+  const match = /^(?:RATA(?:-RATA|["“”])?\s+)?(?:([A-Z]+)\s+)?MGG?\s*[-–]?\s*([1-5])$/.exec(text)
+  if (!match) return null
+  const month = match[1] ? MONTH_NAMES.findIndex(name => name.toUpperCase() === match[1]!.slice(0, 3)) + 1 : sheetMonth
+  const week = Number(match[2])
+  return month >= 1 && month <= 12 && Number.isInteger(week) ? { month, week } : null
+}
+
+export function getLeadMeasureEvaluationMetric(section: string, rowLabel: string): LeadMeasureMetricCode | null {
+  if (!rowLabel.includes('Hari Kerja Efektif (HKE)')) return null
+  if (section.includes('Per Tapper')) return 'productivity_per_tapper'
+  if (section.includes('KKK') || section.includes('DRC')) return 'drc_pct'
+  if (!rowLabel.includes('(%)')) return null
+  if (section.includes('Produksi')) return 'production_achievement_pct'
+  if (section.includes('HKO Sadap')) return 'tapping_day_achievement_pct'
+  return null
+}
+
 function parseCellNumber(valStr: string | null | undefined): number | null {
   if (valStr == null || valStr === '') return null
   let clean = valStr.trim().replace(/%/g, '').replace(/\s/g, '')
@@ -295,10 +314,14 @@ export async function parseLeadMeasureWorkbook(
   }
 
   const observations: LeadMeasureObservation[] = []
-  const sheetRows = new Map<number, Map<string, string>>()
-  for (const r of authXml.matchAll(/<row\b[^>]*r="([0-9]+)"[^>]*>([\s\S]*?)<\/row>/g)) {
-    sheetRows.set(parseInt(r[1], 10), parseRowCells(r[2], sharedStrings))
+  function readEvaluationRows(xml: string) {
+    const rows = new Map<number, Map<string, string>>()
+    for (const r of xml.matchAll(/<row\b[^>]*r="([0-9]+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+      rows.set(parseInt(r[1], 10), parseRowCells(r[2], sharedStrings))
+    }
+    return rows
   }
+  const sheetRows = readEvaluationRows(authXml)
 
   // Map monthly columns in row 5 (excluding weekly summary columns like MG-1)
   const row5 = sheetRows.get(5) || new Map<string, string>()
@@ -325,40 +348,38 @@ export async function parseLeadMeasureWorkbook(
   }
 
   // Detect estate section row starts
-  const estateRowStarts: Array<{ row: number; estate: LeadMeasureEstate }> = []
-  for (const [rNum, cells] of sheetRows.entries()) {
-    const b = (cells.get('B') || '').trim()
-    const a = (cells.get('A') || '').trim()
-    if (b && !a && !cells.get('C') && !cells.get('D') && !cells.get('M') && b !== 'Leadmeasure' && !b.startsWith('Kuantum') && !b.startsWith('Hari') && !b.startsWith('Jumlah') && !b.startsWith('KETERANGAN')) {
-      const eKey = normalizeEstateKey(b)
-      const matchedEst = estates.find((e) => e.estateId === eKey)
-      if (matchedEst) {
-        estateRowStarts.push({ row: rNum, estate: matchedEst })
+  function findEstateRows(rows: ReturnType<typeof readEvaluationRows>) {
+    const starts: Array<{ row: number; estate: LeadMeasureEstate }> = []
+    for (const [rNum, cells] of rows) {
+      const b = (cells.get('B') || '').trim()
+      const a = (cells.get('A') || '').trim()
+      if (b && !a && !cells.get('C') && !cells.get('D') && !cells.get('M') && b !== 'Leadmeasure' && !b.startsWith('Kuantum') && !b.startsWith('Hari') && !b.startsWith('Jumlah') && !b.startsWith('KETERANGAN')) {
+        const matchedEst = estates.find(e => e.estateId === normalizeEstateKey(b))
+        if (matchedEst) starts.push({ row: rNum, estate: matchedEst })
+      } else if (a && !b && (a.toLowerCase().includes('ptpn') || a.toLowerCase().includes('total reg'))) {
+        starts.push({ row: rNum, estate: { estateId: 'ALL', estateName: 'PTPN 1 Reg 5' } })
       }
-    } else if (a && !b && (a.toLowerCase().includes('ptpn') || a.toLowerCase().includes('total reg'))) {
-      estateRowStarts.push({
-        row: rNum,
-        estate: {
-          estateId: 'ALL',
-          estateName: 'PTPN 1 Reg 5',
-        },
-      })
     }
+    return starts
   }
+  const estateRowStarts = findEstateRows(sheetRows)
 
-  // Detect columns for October weekly averages (MG-1 and MG-2) from row 5
+  const octoberSheet = evaSheets.findLast(sheet => sheet.monthIdx === 10)
+  const octoberXml = octoberSheet ? entries.get(octoberSheet.target) : null
+  const octoberRows = octoberXml && octoberSheet !== latestEvaSheet ? readEvaluationRows(octoberXml) : sheetRows
+  const octoberStarts = octoberRows === sheetRows ? estateRowStarts : findEstateRows(octoberRows)
+  // Keep the existing October breakdown tied to the October worksheet when present.
   let colMg1 = ''
   let colMg2 = ''
-  for (const [col, val] of row5.entries()) {
-    const v = (val || '').trim()
-    if (v.includes('MG-1') || v.includes('OKT MG-1')) colMg1 = col
-    if (v.includes('MG-2') || v.includes('OKT MG-2')) colMg2 = col
+  for (const [col, val] of octoberRows.get(5) ?? []) {
+    const weekly = parseLeadMeasureWeekHeader(val, octoberSheet?.monthIdx ?? latestEvaSheet.monthIdx)
+    if (weekly?.month === 10 && weekly.week === 1) colMg1 = col
+    if (weekly?.month === 10 && weekly.week === 2) colMg2 = col
   }
 
   const octoberDetails: Record<string, LeadMeasureOctoberDetail> = {}
 
-  // Extract monthly averages and October weekly details for each estate and metric
-  for (const item of estateRowStarts) {
+  for (const [index, item] of octoberStarts.entries()) {
     const { row: startRow, estate } = item
 
     const estDetail: LeadMeasureOctoberDetail = {
@@ -370,8 +391,9 @@ export async function parseLeadMeasureWorkbook(
     }
 
     let detailMetric = ''
-    for (let r = startRow; r < startRow + 32; r++) {
-      const c = sheetRows.get(r)
+    const end = Math.min(startRow + 32, octoberStarts[index + 1]?.row ?? Infinity)
+    for (let r = startRow; r < end; r++) {
+      const c = octoberRows.get(r)
       if (!c) continue
       const b = (c.get('B') || '').trim()
       const param = (c.get('C') || '').trim()
@@ -406,9 +428,14 @@ export async function parseLeadMeasureWorkbook(
       }
     }
     octoberDetails[estate.estateId] = estDetail
+  }
+
+  // Preserve the latest worksheet as the source of monthly averages for Excel imports.
+  for (const [index, { row: startRow, estate }] of estateRowStarts.entries()) {
     let curSection = ''
 
-    for (let r = startRow; r < startRow + 36; r++) {
+    const end = Math.min(startRow + 36, estateRowStarts[index + 1]?.row ?? Infinity)
+    for (let r = startRow; r < end; r++) {
       const cells = sheetRows.get(r)
       if (!cells) continue
       const colA = (cells.get('A') || '').trim()
@@ -416,16 +443,7 @@ export async function parseLeadMeasureWorkbook(
 
       if (colA && colB) curSection = colB
 
-      let metricCode: LeadMeasureMetricCode | null = null
-      if (curSection.includes('Produksi') && colB.includes('Hari Kerja Efektif (HKE) (%)')) {
-        metricCode = 'production_achievement_pct'
-      } else if (curSection.includes('HKO Sadap') && colB.includes('Hari Kerja Efektif (HKE) (%)')) {
-        metricCode = 'tapping_day_achievement_pct'
-      } else if (curSection.includes('Per Tapper') && colB.includes('Hari Kerja Efektif (HKE)')) {
-        metricCode = 'productivity_per_tapper'
-      } else if ((curSection.includes('KKK') || curSection.includes('DRC')) && colB.includes('Hari Kerja Efektif (HKE)')) {
-        metricCode = 'drc_pct'
-      }
+      const metricCode = getLeadMeasureEvaluationMetric(curSection, colB)
 
       if (metricCode) {
         for (const [col, mIdx] of monthlyColMap.entries()) {
@@ -453,8 +471,59 @@ export async function parseLeadMeasureWorkbook(
     }
   }
 
-  // 3. Extract daily observations exclusively from Master Prod month sheets.
   const availableMonthsMap = new Map<number, LeadMeasureMonthInfo>()
+  // Match the live source priority when evaluation sheets repeat a prior week's header.
+  const readWeeks = new Map<string, { ownMonth: boolean; observations: LeadMeasureObservation[] }>()
+  for (const sheet of [...evaSheets].reverse()) {
+    const xml = entries.get(sheet.target)
+    if (!xml) continue
+    const rows = sheet === latestEvaSheet ? sheetRows : readEvaluationRows(xml)
+    const columns = new Map<string, { week: number; key: string; observations: LeadMeasureObservation[] }>()
+    for (const [col, header] of rows.get(5) ?? []) {
+      const period = parseLeadMeasureWeekHeader(header, sheet.monthIdx)
+      if (!period) continue
+      const monthKey = `${targetYear}-${String(period.month).padStart(2, '0')}`
+      const key = `${monthKey}-W${period.week}`
+      const ownMonth = period.month === sheet.monthIdx
+      const existing = readWeeks.get(key)
+      if (existing && (existing.ownMonth || !ownMonth)) continue
+      const weekObservations: LeadMeasureObservation[] = []
+      readWeeks.set(key, { ownMonth, observations: weekObservations })
+      columns.set(col, { week: period.week, key, observations: weekObservations })
+      availableMonthsMap.set(period.month, {
+        monthIndex: period.month, monthKey, monthLabel: MONTH_NAMES[period.month - 1]!,
+        isAuthoritativeAverage: false, hasDailyObservations: false, dailyCount: 0,
+      })
+    }
+    if (!columns.size) continue
+    const starts = sheet === latestEvaSheet ? estateRowStarts : findEstateRows(rows)
+    for (const [index, { row, estate }] of starts.entries()) {
+      const end = Math.min(row + 36, starts[index + 1]?.row ?? Infinity)
+      let section = ''
+      for (let r = row; r < end; r++) {
+        const cells = rows.get(r)
+        if (!cells) continue
+        const label = (cells.get('B') || '').trim()
+        if (cells.get('A') && label) section = label
+        const metricCode = getLeadMeasureEvaluationMetric(section, label)
+        if (!metricCode) continue
+        for (const [col, { week, key, observations: weekObservations }] of columns) {
+          const value = parseCellNumber(cells.get(col))
+          weekObservations.push({
+            id: `${estate.estateId}-${metricCode}-${key}-weekly`,
+            estateId: estate.estateId, estateName: estate.estateName, reportingYear: targetYear, metricCode,
+            periodType: 'weekly', periodKey: key, periodIndex: week, periodLabel: `MG-${week}`,
+            value, unit: metricCode === 'productivity_per_tapper' ? 'kg/OHK' : '%',
+            measurementBasis: 'working_day', sourceSheet: sheet.rawName, sourceReference: `${col}${r}`,
+            dataStatus: value == null ? 'missing' : 'valid',
+          })
+        }
+      }
+    }
+  }
+  for (const week of readWeeks.values()) observations.push(...week.observations)
+
+  // 3. Extract daily observations exclusively from Master Prod month sheets.
 
   for (const [col, mIdx] of monthlyColMap.entries()) {
     availableMonthsMap.set(mIdx, {

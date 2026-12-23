@@ -27,8 +27,18 @@ test('DataSourceDirectory: builds seeded entries from runtime config without lea
   const entries = buildSeededDirectoryEntries({
     production2026SpreadsheetId: '14GpZt1aja6McJbrBCkUhFmE5DiXidSmCB-PQZaIQAsw',
     production2026SheetsJson: JSON.stringify([{ sheetName: 'Prod Per TT Karet', range: 'A1:CW530' }]),
+    kayu2026SpreadsheetId: '1KayuTestSpreadsheetId1234567890',
     leadMeasure2026SpreadsheetId: '1RCWByYt9WG8e8H7V4jgAQrx15klQOkXCTMjSZtIu6lM',
   }, {})
+
+  const kayu = entries.find((entry) => entry.id === 'seed-kayu-2026')
+  assert.ok(kayu, 'Kayu seed entry must exist')
+  assert.equal(kayu.status, 'configured')
+  assert.equal(kayu.sheetCount, 15)
+  assert.equal(kayu.dashboardRoute, '/production/kayu')
+  assert.equal(kayu.dashboardLabel, 'Produksi Kayu')
+  assert.equal(kayu.sampleRange, 'Sengon!A1:HM367')
+  assert.equal(kayu.url, 'https://docs.google.com/spreadsheets/d/1KayuTestSpreadsheetId1234567890/edit')
 
   const leadMeasure = entries.find((entry) => entry.id === 'seed-lead-measure-2026')
   assert.ok(leadMeasure, 'Lead Measure seed entry must exist')

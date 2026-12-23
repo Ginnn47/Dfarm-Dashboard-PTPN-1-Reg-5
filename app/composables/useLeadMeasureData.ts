@@ -8,6 +8,7 @@ import { useLeadMeasureStore } from '../data/leadmeasure/leadMeasureStore.ts'
 import {
   LEAD_MEASURE_METRICS,
   type LeadMeasureMetricCode,
+  type LeadMeasureObservation,
   type LeadMeasurePeriodType,
 } from '../data/leadmeasure/types.ts'
 
@@ -46,6 +47,127 @@ function getLatestDailyMonth(
     return dailyMonths[dailyMonths.length - 1]!.monthIndex
   }
   return months.length > 0 ? months[months.length - 1]!.monthIndex : null
+}
+
+/**
+ * Merge published weekly observations for (year, month) with weekly averages
+ * computed from available daily observations (e.g. ongoing month up to H-1).
+ * Published weekly source cells always take precedence when present.
+ */
+export function buildWeeklyObservationsFromDaily(
+  observations: ReadonlyArray<LeadMeasureObservation>,
+  year: number,
+  month: number,
+): LeadMeasureObservation[] {
+  const monthPrefix = `${year}-${String(month).padStart(2, '0')}`
+  const daysInMonth = new Date(year, month, 0).getDate()
+  const maxWeeks = Math.ceil(daysInMonth / 7)
+
+  const result: LeadMeasureObservation[] = []
+  const existingKeys = new Set<string>()
+
+  // 1. Keep authoritative published weekly observations for this month
+  for (const obs of observations) {
+    if (obs.periodType !== 'weekly') continue
+    const obsMonth = parseInt(obs.periodKey.split('-')[1] || '', 10)
+    if (obsMonth !== month) continue
+    if (obs.periodIndex < 1 || obs.periodIndex > maxWeeks) continue
+    result.push(obs)
+    if (obs.value != null) {
+      existingKeys.add(`${obs.estateId}|${obs.metricCode}|${obs.periodIndex}`)
+    }
+  }
+
+  // 2. Group valid daily observations for this month by (estateId, metricCode, week)
+  const dailyGroups = new Map<string, {
+    sample: LeadMeasureObservation
+    week: number
+    sum: number
+    count: number
+  }>()
+
+  for (const obs of observations) {
+    if (obs.periodType !== 'daily' || obs.value == null) continue
+    if (!obs.periodKey.startsWith(`${monthPrefix}-`)) continue
+    if (obs.periodIndex < 1 || obs.periodIndex > daysInMonth) continue
+    const week = Math.ceil(obs.periodIndex / 7)
+    const key = `${obs.estateId}|${obs.metricCode}|${week}`
+    if (existingKeys.has(key)) continue
+    const group = dailyGroups.get(key)
+    if (group) {
+      group.sum += obs.value
+      group.count += 1
+    } else {
+      dailyGroups.set(key, { sample: obs, week, sum: obs.value, count: 1 })
+    }
+  }
+
+  // 3. Emit derived weekly observations per estate (and daily regional 'ALL' if present)
+  for (const [key, group] of dailyGroups) {
+    const avg = Math.round((group.sum / group.count) * 100) / 100
+    const weekKey = `${monthPrefix}-W${group.week}`
+    result.push({
+      ...group.sample,
+      id: `${group.sample.estateId}-${group.sample.metricCode}-${weekKey}-derived-weekly`,
+      periodType: 'weekly',
+      periodKey: weekKey,
+      periodIndex: group.week,
+      periodLabel: `MG-${group.week}`,
+      value: avg,
+      sourceSheet: `${group.sample.sourceSheet} (Harian → Mingguan)`,
+      dataStatus: 'valid',
+    })
+    existingKeys.add(key)
+  }
+
+  // 4. Derive regional ('ALL') weekly average from estate weekly values if 'ALL' is still absent
+  const regionalBuckets = new Map<string, {
+    metricCode: LeadMeasureMetricCode
+    week: number
+    sample: LeadMeasureObservation
+    sum: number
+    count: number
+  }>()
+
+  for (const obs of result) {
+    if (obs.estateId === 'ALL' || obs.value == null) continue
+    const allKey = `ALL|${obs.metricCode}|${obs.periodIndex}`
+    if (existingKeys.has(allKey)) continue
+    const bucket = regionalBuckets.get(allKey)
+    if (bucket) {
+      bucket.sum += obs.value
+      bucket.count += 1
+    } else {
+      regionalBuckets.set(allKey, {
+        metricCode: obs.metricCode,
+        week: obs.periodIndex,
+        sample: obs,
+        sum: obs.value,
+        count: 1,
+      })
+    }
+  }
+
+  for (const [allKey, bucket] of regionalBuckets) {
+    const avg = Math.round((bucket.sum / bucket.count) * 100) / 100
+    const weekKey = `${monthPrefix}-W${bucket.week}`
+    result.push({
+      ...bucket.sample,
+      id: `ALL-${bucket.metricCode}-${weekKey}-derived-weekly`,
+      estateId: 'ALL',
+      estateName: 'PTPN I Regional 5',
+      periodType: 'weekly',
+      periodKey: weekKey,
+      periodIndex: bucket.week,
+      periodLabel: `MG-${bucket.week}`,
+      value: avg,
+      sourceSheet: 'Rekap Harian → Mingguan',
+      dataStatus: 'valid',
+    })
+    existingKeys.add(allKey)
+  }
+
+  return result
 }
 
 export function useLeadMeasureData() {
@@ -110,14 +232,36 @@ export function useLeadMeasureData() {
 
   // Filtered observations based on periodType and active estate
   const filteredObservations = computed(() => {
+    if (viewMode.value === 'weekly') {
+      return buildWeeklyObservationsFromDaily(
+        store.observations.value,
+        selectedYear.value,
+        selectedMonth.value,
+      )
+    }
     return store.observations.value.filter((obs) => {
       if (obs.periodType !== viewMode.value) return false
-      if (viewMode.value === 'daily') {
+      if (viewMode.value !== 'monthly') {
         const obsMonth = parseInt(obs.periodKey.split('-')[1] || '', 10)
         if (obsMonth !== selectedMonth.value) return false
       }
       return true
     })
+  })
+
+  const selectedWeek = ref<number | null>(null)
+  const daysInMonth = computed(() => new Date(selectedYear.value, selectedMonth.value, 0).getDate())
+  const availableWeeks = computed(() => [...new Set(filteredObservations.value
+    .filter(obs => obs.periodType === 'weekly' && obs.estateId === selectedEstate.value && obs.value != null
+      && obs.periodIndex <= Math.ceil(daysInMonth.value / 7))
+    .map(obs => obs.periodIndex))].sort((a, b) => a - b))
+  const weeklyDailyObservations = computed(() => {
+    if (viewMode.value !== 'weekly') return []
+    const monthKey = `${selectedYear.value}-${String(selectedMonth.value).padStart(2, '0')}`
+    return store.observations.value.filter(obs =>
+      obs.periodType === 'daily' && obs.periodKey.startsWith(`${monthKey}-`) && obs.value != null
+      && (selectedEstate.value === 'ALL' || obs.estateId === selectedEstate.value),
+    )
   })
 
   // Available days in currently selected month for daily mode
@@ -137,9 +281,10 @@ export function useLeadMeasureData() {
   // Helper to get average or specific estate observation
   function getMetricObservation(
     metricCode: LeadMeasureMetricCode,
-    periodIndex: number
+    periodIndex: number,
+    observations = filteredObservations.value,
   ): number | null {
-    const list = filteredObservations.value.filter(
+    const list = observations.filter(
       (obs) => obs.metricCode === metricCode && obs.periodIndex === periodIndex
     )
 
@@ -155,6 +300,7 @@ export function useLeadMeasureData() {
     if (regionalObs && regionalObs.value != null) {
       return regionalObs.value
     }
+    if (list[0]?.periodType === 'weekly') return null
 
     // Fallback: Average across estates for consolidated view
     const valid = list.filter((obs) => obs.value != null && obs.estateId !== 'ALL')
@@ -167,6 +313,12 @@ export function useLeadMeasureData() {
   const activePeriodIndex = computed(() => {
     if (viewMode.value === 'monthly') {
       return selectedMonth.value
+    }
+    if (viewMode.value === 'weekly') {
+      const week = selectedWeek.value
+      if (week != null && availableWeeks.value.includes(week)) return week
+      const weeksWithDays = new Set(weeklyDailyObservations.value.map(obs => Math.ceil(obs.periodIndex / 7)))
+      return availableWeeks.value.findLast(index => weeksWithDays.has(index)) ?? availableWeeks.value.at(-1) ?? 0
     }
     // Daily mode: pick selectedDay if valid, otherwise latest available day with valid data
     if (
@@ -187,6 +339,36 @@ export function useLeadMeasureData() {
       return Math.max(...days)
     }
     return 1
+  })
+
+  function weekRange(week: number) {
+    return {
+      start: (week - 1) * 7 + 1,
+      end: Math.min(week * 7, daysInMonth.value),
+    }
+  }
+
+  function formatWeekRange(week: number) {
+    const { start, end } = weekRange(week)
+    return `${start}–${end}`
+  }
+
+  const activeWeekRange = computed(() => {
+    return viewMode.value === 'weekly' && activePeriodIndex.value ? weekRange(activePeriodIndex.value) : null
+  })
+
+  const weeklyDailyRows = computed(() => {
+    const range = activeWeekRange.value
+    if (!range) return []
+    const observations = weeklyDailyObservations.value.filter(obs =>
+      obs.periodIndex >= range.start && obs.periodIndex <= range.end,
+    )
+    const days = [...new Set(observations.map(obs => obs.periodIndex))].sort((a, b) => a - b)
+    return days.map(day => ({
+      day,
+      values: metricOptions.value.map(metric => LEAD_MEASURE_METRICS[metric.code]
+        .format(getMetricObservation(metric.code, day, observations))),
+    }))
   })
 
   // KPI Card Summaries for all 4 metrics
@@ -340,6 +522,7 @@ export function useLeadMeasureData() {
   // Combined 4-Series Line Chart Option (Combined Monthly Trend)
   const combinedTrendChartOption = computed(() => {
     const isMonthly = viewMode.value === 'monthly'
+    const isWeekly = viewMode.value === 'weekly'
 
     let categories: string[] = []
     let prodData: Array<number | null> = []
@@ -362,6 +545,13 @@ export function useLeadMeasureData() {
       drcData = FULL_YEAR_MONTHS.map((month) =>
         getMetricObservation('drc_pct', month.monthIndex)
       )
+    } else if (isWeekly) {
+      const weeks = Array.from({ length: availableWeeks.value.at(-1) ?? 0 }, (_, i) => i + 1)
+      categories = weeks.map(week => `MG-${week}`)
+      prodData = weeks.map(week => getMetricObservation('production_achievement_pct', week))
+      hkdData = weeks.map(week => getMetricObservation('tapping_day_achievement_pct', week))
+      tapperData = weeks.map(week => getMetricObservation('productivity_per_tapper', week))
+      drcData = weeks.map(week => getMetricObservation('drc_pct', week))
     } else {
       const daysCount = new Date(selectedYear.value, selectedMonth.value, 0).getDate()
       const days = Array.from({ length: daysCount }, (_, i) => i + 1)
@@ -388,9 +578,10 @@ export function useLeadMeasureData() {
       || availableMonths.value.find((m) => m.monthIndex === selectedMonth.value)?.monthLabel
       || 'Sep'
 
-    const activeDay = !isMonthly && activePeriodIndex.value ? activePeriodIndex.value : null
+    const activeDay = viewMode.value === 'daily' && activePeriodIndex.value ? activePeriodIndex.value : null
     const activeDayStr = activeDay ? `${activeDay}` : null
     const activeDayIdx = activeDay ? activeDay - 1 : -1
+    const activeWeekLabel = isWeekly ? `MG-${activePeriodIndex.value}` : null
 
     const calloutSvgPath = 'M -22 -36 H 22 A 6 6 0 0 1 28 -30 V -16 A 6 6 0 0 1 22 -10 H 4 L 0 0 L -4 -10 H -22 A 6 6 0 0 1 -28 -16 V -30 A 6 6 0 0 1 -22 -36 Z'
 
@@ -475,7 +666,7 @@ export function useLeadMeasureData() {
       }
     }
 
-    return {
+    const chartOption = {
       tooltip: {
         trigger: 'axis',
         backgroundColor: '#ffffff',
@@ -491,9 +682,10 @@ export function useLeadMeasureData() {
           if (!params || params.length === 0) return ''
           const header = isMonthly
             ? `${params[0].name} ${selectedYear.value}`
-            : `Tgl ${params[0].name} ${activeMonthName} ${selectedYear.value}`
+            : `${isWeekly ? '' : 'Tgl '}${params[0].name} ${activeMonthName} ${selectedYear.value}`
 
           const rowsHtml = params
+            .filter(p => p.seriesType !== 'bar')
             .map((p) => {
               let targetRule = '≥ 100%'
               let valStr = '-'
@@ -542,15 +734,25 @@ export function useLeadMeasureData() {
       grid: {
         top: 42,
         right: 48,
-        bottom: 24,
+        bottom: isWeekly ? 34 : 24,
         left: 44,
         containLabel: true,
       },
       xAxis: {
         type: 'category',
         data: categories,
+        triggerEvent: isWeekly,
         axisLine: { lineStyle: { color: '#e2e8f0' } },
-        axisLabel: { color: '#64748b', fontSize: 10 },
+        axisLabel: {
+          color: '#64748b', fontSize: 10,
+          interval: isWeekly ? 0 : 'auto',
+          lineHeight: 17,
+          formatter: (value: string, index: number) => {
+            const label = value === activeWeekLabel ? `{active|${value}}` : value
+            return isWeekly ? `${label}\n${formatWeekRange(index + 1)}` : label
+          },
+          rich: { active: { color: '#166534', fontWeight: 700, backgroundColor: '#dcfce7', borderRadius: 5, padding: [3, 5] } },
+        },
       },
       yAxis: [
         {
@@ -686,6 +888,21 @@ export function useLeadMeasureData() {
           data: drcData,
         },
       ],
+    }
+    if (!isWeekly) return chartOption
+
+    return {
+      ...chartOption,
+      series: [...chartOption.series, ...chartOption.series.map(line => ({
+        name: line.name,
+        type: 'bar',
+        yAxisIndex: line.yAxisIndex,
+        data: line.data,
+        barMaxWidth: 18,
+        itemStyle: { color: line.itemStyle.color, opacity: 0.45, borderRadius: [3, 3, 0, 0] },
+        emphasis: { itemStyle: { opacity: 0.85 } },
+        z: 1,
+      }))],
     }
   })
 
@@ -1074,8 +1291,16 @@ export function useLeadMeasureData() {
     }
   })
 
-  // Auto-align selectedMonth when switching to daily mode if current month has no daily data
+  // Auto-align selectedMonth when switching to weekly/daily mode if current month has no data
   watch(viewMode, (newMode) => {
+    if (newMode === 'weekly' && !availableWeeks.value.length) {
+      const candidateMonths = store.observations.value.filter(obs =>
+        (obs.periodType === 'weekly' || obs.periodType === 'daily')
+        && (selectedEstate.value === 'ALL' || obs.estateId === selectedEstate.value)
+        && obs.value != null,
+      ).map(obs => Number(obs.periodKey.split('-')[1])).filter(m => m >= 1 && m <= 12)
+      if (candidateMonths.length) selectedMonth.value = Math.max(...candidateMonths)
+    }
     if (newMode === 'daily') {
       const curMonthInfo = availableMonths.value.find((m) => m.monthIndex === selectedMonth.value)
       if (!curMonthInfo || !curMonthInfo.hasDailyObservations || curMonthInfo.dailyCount === 0) {
@@ -1100,6 +1325,7 @@ export function useLeadMeasureData() {
   // Reset selectedDay when focused month changes
   watch(selectedMonth, () => {
     selectedDay.value = null
+    selectedWeek.value = null
   }, { flush: 'sync' })
 
   return {
@@ -1108,6 +1334,11 @@ export function useLeadMeasureData() {
     viewMode,
     selectedMonth,
     selectedDay,
+    selectedWeek,
+    availableWeeks,
+    activeWeekRange,
+    formatWeekRange,
+    weeklyDailyRows,
     availableDaysInSelectedMonth,
     activePeriodIndex,
     selectedMetric,

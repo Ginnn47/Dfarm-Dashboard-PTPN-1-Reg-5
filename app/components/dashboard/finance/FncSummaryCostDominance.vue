@@ -7,8 +7,11 @@ import { ImageActualSizeIcon } from '@hugeicons/core-free-icons'
 import type { FinanceCashCostData, FinanceCostDetailItem, FinancePeriodMeta } from '../../../../shared/api/finance.ts'
 import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
 import { financeRangeLabel } from '~/utils/financeRangeLabel'
+import { usePresentationMode } from '~/composables/usePresentationMode'
+import { computeExploreStepIndex } from '~/utils/presentationChartExplore'
 
 const props = defineProps<{ data?: FinanceCashCostData | null; meta?: FinancePeriodMeta }>()
+const presentation = usePresentationMode()
 function splitCostItemsByContribution<T extends { real: number | null; code: string }>(items: T[], subtotal: number | null | undefined) {
   const treemapItems: T[] = []
   const smallContributionItems: T[] = []
@@ -305,6 +308,22 @@ function showComponentTooltip(code: string) {
 }
 function hideComponentTooltip() { chart.value?.chart?.dispatchAction({ type: 'hideTip' }) }
 
+const presentationTooltip = computed(() => {
+  if (presentation.status.value !== 'playing' || !presentation.settings.value.autoExploreCharts
+    || presentation.activeSceneAnchorId.value !== 'fin-sum-dominance') return ''
+
+  const elapsed = presentation.sceneElapsedSec.value
+  if (focus.value) {
+    const items = [...positiveItems.value, ...smallContributionItems.value]
+    const item = items[Math.floor(elapsed / 3) % items.length]
+    return item ? tooltipHtml(item, activeGroup.value.name, activeGroup.value.subtotal?.real) : ''
+  }
+  const available = groups.value.filter(group => valid(group.subtotal?.real))
+  const index = computeExploreStepIndex(elapsed, presentation.sceneDurationSec.value, available.length)
+  const group = index === null ? undefined : available[index]
+  return group?.subtotal ? tooltipHtml(group.subtotal, undefined, undefined, group.name) : ''
+})
+
 const selectedComponent = computed(() => activeGroup.value.items.find(item => item.code === selectedComponentCode.value))
 
 function selectComponent(params: { data?: { code?: string } }) {
@@ -378,6 +397,7 @@ onBeforeUnmount(() => {
       <div v-else-if="!groups.some((group) => valid(group.subtotal?.real))" class="flex h-72 items-center justify-center p-6 text-center text-sm text-slate-500">Data komposisi Cash Cost belum tersedia.</div>
       <div v-else class="overflow-x-auto p-3 sm:p-4">
         <div class="cost-surface relative flex min-w-0 overflow-hidden rounded-xl bg-slate-50" :class="{ 'reduce-motion': reducedMotion }" :style="{ '--callout-height': `${calloutHeight}px` }" role="group" aria-label="Dominasi Biaya Tanaman dan Biaya Pengolahan">
+          <div v-if="presentationTooltip" role="tooltip" class="pointer-events-none absolute right-2 top-2 z-30 max-w-[calc(100%-1rem)] rounded-xl border border-slate-200 bg-white p-3 text-slate-800 shadow-lg" v-html="presentationTooltip" />
           <div v-for="group in groups" :key="group.id" class="cost-group relative h-full min-w-0 overflow-hidden border-[3px] border-white text-white" :style="{ width: groupWidth(group.id), backgroundColor: palette[group.id].base }">
             <UTooltip :content="{ side: 'top', sideOffset: 8, collisionPadding: 12 }" :ui="{ content: 'block h-auto max-h-none w-auto max-w-[min(320px,calc(100vw-24px))] rounded-xl border border-slate-200 bg-white p-0 text-slate-800 shadow-xl whitespace-normal select-text' }">
               <button type="button" class="flex h-full w-full flex-col items-center justify-center p-3 text-center tabular-nums transition-opacity sm:p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-white" :class="focus === group.id ? 'pointer-events-none opacity-0' : 'opacity-100'" :aria-label="`${group.name}, REAL ${formatRupiahFull(group.subtotal?.real)}, lihat rincian`" :tabindex="focus === group.id ? -1 : 0" @click="selectGroup(group.id)">

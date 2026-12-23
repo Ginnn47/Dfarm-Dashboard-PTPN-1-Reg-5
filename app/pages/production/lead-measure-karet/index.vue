@@ -3,6 +3,7 @@ import { onMounted, onBeforeUnmount, computed, ref, watch, nextTick } from 'vue'
 import { usePresentationMode } from '~/composables/usePresentationMode'
 import { useLeadMeasureStore } from '~/data/leadmeasure/leadMeasureStore'
 import { useLeadMeasureData } from '~/composables/useLeadMeasureData'
+import { LEAD_MEASURE_PERIOD_LABELS } from '~/data/leadmeasure/types'
 import { useDataSource } from '~/composables/useDataSource'
 import LeadMeasureFilterBar from '~/components/dashboard/leadmeasure/LeadMeasureFilterBar.vue'
 import LeadMeasureTrendChart from '~/components/dashboard/leadmeasure/LeadMeasureTrendChart.vue'
@@ -35,6 +36,11 @@ const {
   metricCards,
   selectedMonth,
   selectedDay,
+  selectedWeek,
+  availableWeeks,
+  activeWeekRange,
+  formatWeekRange,
+  weeklyDailyRows,
   availableDaysInSelectedMonth,
   activePeriodIndex,
   selectedMetric,
@@ -110,6 +116,10 @@ function onTrendSelectMonth(month: number) {
   viewMode.value = 'daily'
 }
 
+function onTrendSelectWeek(week: number) {
+  if (availableWeeks.value.includes(week)) selectedWeek.value = week
+}
+
 const selectedEstateName = computed(() => {
   if (selectedEstate.value === 'ALL') return 'Regional (Semua Kebun)'
   const found = estates.value.find((e) => e.estateId === selectedEstate.value)
@@ -176,6 +186,9 @@ const activePeriodLabel = computed(() => {
   if (viewMode.value === 'monthly') {
     return `Bulan ${mLabel} ${selectedYear.value}`
   }
+  if (viewMode.value === 'weekly') {
+    return activePeriodIndex.value ? `MG-${activePeriodIndex.value} ${mLabel} ${selectedYear.value}` : `${mLabel} ${selectedYear.value}`
+  }
   return `Tgl ${activePeriodIndex.value} ${mLabel} ${selectedYear.value}`
 })
 const pageContainer = ref<HTMLElement | null>(null)
@@ -223,6 +236,7 @@ onMounted(() => {
       const parts: string[] = []
       if (selectedEstate.value !== 'ALL') parts.push(selectedEstateName.value)
       if (viewMode.value === 'daily') parts.push('Mode Harian')
+      if (viewMode.value === 'weekly') parts.push('Mode Mingguan')
       return parts.length ? parts.join(' · ') : null
     },
   })
@@ -325,17 +339,18 @@ useDashboardEntranceAnimation(pageContainer, {
     <div data-presentation-scene="lm-trend" data-presentation-stage="chart">
       <LeadMeasureTrendChart
         data-animate-section
-        :trend-option="combinedTrendChartOption"
+        :trend-option="viewMode === 'weekly' && !availableWeeks.length ? null : combinedTrendChartOption"
         :cards="metricCards"
         :view-mode="viewMode"
         :selected-estate-name="selectedEstateName"
         @select-day="onTrendSelectDay"
         @select-month="onTrendSelectMonth"
+        @select-week="onTrendSelectWeek"
       >
         <template #actions>
           <div v-if="isPresentationActive" class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold" role="group" aria-label="Periode tren Lead Measure">
             <button
-              v-for="mode in ['monthly', 'daily'] as const"
+              v-for="(label, mode) in LEAD_MEASURE_PERIOD_LABELS"
               :key="mode"
               type="button"
               class="rounded-lg px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-emerald-600"
@@ -343,12 +358,58 @@ useDashboardEntranceAnimation(pageContainer, {
               :aria-pressed="viewMode === mode"
               @click="viewMode = mode"
             >
-              {{ mode === 'monthly' ? 'Bulanan' : 'Harian' }}
+              {{ label }}
             </button>
           </div>
         </template>
         <template #notes>
+          <section v-if="viewMode === 'weekly'" class="mt-4 space-y-3 rounded-xl border border-slate-200 p-3 sm:p-4" aria-labelledby="lead-measure-week-heading">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 id="lead-measure-week-heading" class="text-sm font-semibold text-slate-900">Rincian harian · {{ activePeriodLabel }}</h4>
+              <div class="flex flex-wrap gap-1.5" role="group" aria-label="Pilih minggu">
+                <UButton
+                  v-for="week in availableWeeks"
+                  :key="week"
+                  :variant="week === activePeriodIndex ? 'solid' : 'outline'"
+                  :color="week === activePeriodIndex ? 'primary' : 'neutral'"
+                  :aria-pressed="week === activePeriodIndex"
+                  size="sm"
+                  @click="onTrendSelectWeek(week)"
+                >
+                  <span class="flex flex-col items-center leading-tight">
+                    <span>MG-{{ week }}</span>
+                    <span class="text-[10px] tabular-nums">{{ formatWeekRange(week) }}</span>
+                  </span>
+                </UButton>
+              </div>
+            </div>
+            <p v-if="activeWeekRange" class="text-xs text-slate-600" aria-live="polite">
+              Tanggal {{ activeWeekRange.start }}–{{ activeWeekRange.end }} · {{ weeklyDailyRows.length }} tanggal berisi data
+            </p>
+            <div v-if="weeklyDailyRows.length" class="overflow-x-auto">
+              <table class="w-full whitespace-nowrap text-xs">
+                <thead class="border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th scope="col" class="py-2 pr-2 text-left">Tanggal</th>
+                    <th v-for="metric in metricOptions" :key="metric.code" scope="col" class="px-2 py-2 text-right">{{ metric.label }}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-slate-800 tabular-nums">
+                  <tr v-for="row in weeklyDailyRows" :key="row.day">
+                    <th scope="row" class="py-2 pr-2 text-left">
+                      <UButton color="primary" variant="link" size="xs" class="p-0" @click="onTrendSelectDay(row.day)">
+                        {{ row.day }} {{ INDO_MONTH_SHORT_NAMES[selectedMonth] }}
+                      </UButton>
+                    </th>
+                    <td v-for="(value, index) in row.values" :key="index" class="px-2 py-2 text-right">{{ value }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="text-xs text-slate-600">Belum ada catatan harian untuk minggu ini.</p>
+          </section>
           <LeadMeasureObservationNotes
+            v-else
             v-model:content="noteContent"
             :view-mode="viewMode"
             :selected-date-label="noteSelectedDateLabel"
@@ -408,7 +469,7 @@ useDashboardEntranceAnimation(pageContainer, {
     </div>
 
     <!-- Case B: Single Estate Selected -> Centered Detail Kinerja Kebun View -->
-    <div v-else data-animate-section data-presentation-scene="lm-estate-bar" data-presentation-stage="detail" class="pt-2">
+    <div v-else-if="viewMode !== 'weekly'" data-animate-section data-presentation-scene="lm-estate-bar" data-presentation-stage="detail" class="pt-2">
       <LeadMeasureEstateDetailSection
         v-model:selected-metric="selectedMetric"
         :estate-name="selectedEstateDetailName"

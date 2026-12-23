@@ -532,6 +532,71 @@ test('Lead Measure Test 22: October weekly breakdown from EvaProKebun mapping', 
   assert.ok(kuantumHke.mg2 != null, 'Must have mg2')
 })
 
+test('Lead Measure: weekly view keeps published weeks and derives missing weeks from available daily records', () => {
+  const store = useLeadMeasureStore()
+  const dataset = createMockLeadMeasureDataset()
+  const original = dataset.observations.find(obs => obs.estateId === 'kalikempit' && obs.periodType === 'daily')!
+  for (const [month, week, value] of [[9, 1, 105], [9, 2, 87], [10, 1, 92], [10, 2, 104]] as const) {
+    const key = `2026-${String(month).padStart(2, '0')}-W${week}`
+    dataset.observations.push({
+      ...original, id: key, periodType: 'weekly', periodKey: key,
+      periodIndex: week, periodLabel: `MG-${week}`, value,
+    })
+  }
+  dataset.observations = dataset.observations.filter(obs =>
+    obs.estateId !== 'kalikempit' || obs.periodType !== 'daily' || obs.periodIndex !== 10,
+  )
+  // Simulate month 10 having daily observations on day 1 and days 15-16 (e.g. H-1 of MG-3)
+  dataset.observations.push(
+    { ...original, id: '2026-10-01-daily', periodKey: '2026-10-01', periodIndex: 1, value: 90 },
+    { ...original, id: '2026-10-15-daily', periodKey: '2026-10-15', periodIndex: 15, value: 98 },
+    { ...original, id: '2026-10-16-daily', periodKey: '2026-10-16', periodIndex: 16, value: 102 },
+  )
+  store.applyParsedData(dataset)
+
+  try {
+    const data = useLeadMeasureData()
+    data.selectedEstate.value = 'kalikempit'
+    data.selectedMonth.value = 9
+    data.viewMode.value = 'weekly'
+    // Published MG-1 & MG-2 preserved, MG-3..5 derived from Sept daily observations
+    assert.deepEqual(data.availableWeeks.value, [1, 2, 3, 4, 5])
+    const weeklyChart = data.combinedTrendChartOption.value
+    assert.equal(weeklyChart.series[0]?.data?.[0], 105)
+    assert.equal(weeklyChart.series[0]?.data?.[1], 87)
+    assert.equal(typeof weeklyChart.series[0]?.data?.[2], 'number')
+    const bars = weeklyChart.series.filter(series => series.type === 'bar')
+    assert.equal(bars.length, 4)
+    assert.equal(bars[0]?.data?.[0], 105)
+    assert.equal(bars[0]?.data?.[1], 87)
+    assert.equal(bars[2]?.yAxisIndex, 1)
+    assert.equal(weeklyChart.xAxis.axisLabel.formatter('MG-1', 0), 'MG-1\n1–7')
+    assert.equal(weeklyChart.xAxis.axisLabel.formatter('MG-5', 4), '{active|MG-5}\n29–30')
+    assert.equal(data.formatWeekRange(5), '29–30')
+    data.selectedWeek.value = 2
+    assert.deepEqual(data.weeklyDailyRows.value.map(row => row.day), [8, 9, 11, 12, 13, 14])
+    data.selectedWeek.value = 1
+    assert.deepEqual(data.weeklyDailyRows.value.map(row => row.day), [1, 2, 3, 4, 5, 6, 7])
+
+    // Month 10: published MG-1 (92) & MG-2 (104) + derived MG-3 from days 15-16 avg (98+102)/2 = 100
+    data.selectedMonth.value = 10
+    assert.deepEqual(data.availableWeeks.value, [1, 2, 3])
+    assert.deepEqual(data.combinedTrendChartOption.value.series[0]?.data, [92, 104, 100])
+    assert.deepEqual(data.weeklyDailyRows.value.map(row => row.day), [15, 16])
+    data.selectedWeek.value = 1
+    assert.deepEqual(data.weeklyDailyRows.value.map(row => row.day), [1])
+    data.selectedWeek.value = 2
+    assert.deepEqual(data.weeklyDailyRows.value, [])
+
+    // Regional ('ALL') also derives available weeks from available daily/weekly data
+    data.selectedEstate.value = 'ALL'
+    assert.deepEqual(data.availableWeeks.value, [1, 2, 3])
+    assert.deepEqual(data.combinedTrendChartOption.value.series[0]?.data, [92, 104, 100])
+  } finally {
+    store.resetLeadMeasureData(false)
+  }
+})
+
 test('Lead Measure Test 23: Dynamic daily categories in combinedTrendChartOption adapt to available days', () => {
   const { viewMode, selectedMonth, combinedTrendChartOption, availableDaysInSelectedMonth } = useLeadMeasureData()
 
@@ -675,9 +740,9 @@ test('Lead Measure Test 27: Interactive chart point clicking on any metric line 
   // 3. Functional behavior via useLeadMeasureData
   const { viewMode, selectedMonth, selectedDay, activePeriodIndex, metricCards, combinedTrendChartOption } = useLeadMeasureData()
 
-  // Switch to daily mode for October
+  // Development fixture includes daily records for September.
   viewMode.value = 'daily'
-  selectedMonth.value = 10
+  selectedMonth.value = 9
 
   // Click day 15 on any of the 4 metric lines
   selectedDay.value = 15

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import VChart from 'vue-echarts'
 import { HugeiconsIcon } from '@hugeicons/vue'
@@ -21,6 +21,8 @@ import type {
 } from '../../../../shared/api/finance.ts'
 import { formatPercent, formatRupiahCompact, formatRupiahFull } from '~/utils/formatters'
 import { financeRangeLabel } from '~/utils/financeRangeLabel'
+import { usePresentationMode } from '~/composables/usePresentationMode'
+import { computeExploreStepIndex } from '~/utils/presentationChartExplore'
 
 interface RatioItem {
   id: 'absorption' | 'costRevenue' | 'grossMargin'
@@ -40,6 +42,7 @@ interface TooltipDetailRow {
 
 const props = defineProps<{ data: FinanceSummaryData; meta?: FinancePeriodMeta }>()
 const reducedMotion = usePreferredReducedMotion()
+const presentation = usePresentationMode()
 
 const ratios = computed<RatioItem[]>(() => [
   {
@@ -67,6 +70,22 @@ const ratios = computed<RatioItem[]>(() => [
     absorption: false,
   },
 ])
+
+const presentationTooltipIndex = computed(() => {
+  if (presentation.status.value !== 'playing' || !presentation.settings.value.autoExploreCharts
+    || presentation.activeSceneAnchorId.value !== 'fin-sum-ratio') return null
+  return computeExploreStepIndex(presentation.sceneElapsedSec.value, presentation.sceneDurationSec.value, ratios.value.length)
+})
+
+watch(presentationTooltipIndex, (index) => {
+  if (index === null || typeof document === 'undefined') return
+  const tooltip = document.getElementById(`finance-ratio-tooltip-${index}`)
+  const scene = tooltip?.closest<HTMLElement>('[data-presentation-focused="true"]')
+  const gauge = tooltip?.closest('article')
+  if (!scene || !gauge || scene.scrollHeight <= scene.clientHeight) return
+  const top = gauge.getBoundingClientRect().top - scene.getBoundingClientRect().top
+  scene.scrollTop += top - 12
+}, { flush: 'post' })
 
 const periodLabel = computed(() => financeRangeLabel(props.meta))
 
@@ -381,6 +400,7 @@ function gaugeOption(item: RatioItem) {
           <!-- REDESIGNED TOOLTIP (DFARM FINAL GAUGE TOOLTIP REDESIGN) -->
           <div
             :id="`finance-ratio-tooltip-${index}`"
+            :data-presentation-tooltip-open="presentationTooltipIndex === index ? 'true' : undefined"
             role="tooltip"
             :class="[
               'finance-ratio-tooltip pointer-events-none absolute bottom-full z-40 mb-3 hidden w-[min(360px,calc(100vw-2rem))] rounded-2xl border border-orange-100 bg-white p-4 text-left shadow-[0_20px_55px_-20px_rgba(124,45,18,0.28)] group-hover:block group-focus-within:block sm:p-5',

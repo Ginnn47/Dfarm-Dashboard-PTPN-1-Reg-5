@@ -490,8 +490,6 @@ const option = computed(() => ({
       </aside>
     </div>
     <p v-if="model.state === 'partial' || model.state === 'mismatch'" class="mt-3 text-[11px] leading-4 text-amber-700" role="status">{{ model.state === 'mismatch' ? 'Total regional dan komoditas belum cocok.' : model.netTotal === null ? 'Total regional belum lengkap; sebagian komoditas belum tersedia.' : 'Sebagian rincian kebun belum lengkap atau belum cocok.' }} Nilai yang tersedia tetap ditampilkan sesuai API.</p>
-    <p v-if="model.sourceWarnings.length" class="mt-2 text-[11px] leading-4 text-amber-700">{{ model.sourceWarnings.join(' ') }}</p>
-    <p class="mt-2 text-[10px] text-slate-400">Sumber: {{ model.sourceSheets.join(', ') || 'Belum tersedia' }}. Sudut donut menunjukkan porsi {{ level === 'estate' && subset === 'negative' ? negativeTerm : 'kontribusi positif' }}; nilai tengah tetap bersih bertanda.</p>
   </section>
 </template>
 

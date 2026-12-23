@@ -3,6 +3,7 @@ export type PresentationDashboardId =
   | 'rainfall'
   | 'finance'
   | 'on-farm'
+  | 'kayu'
   | 'lead-measure'
 
 export interface PresentationScene {
@@ -226,6 +227,30 @@ export const PRESENTATION_DASHBOARDS: PresentationDashboardDefinition[] = [
       { id: 'O6', dashboardId: 'on-farm', sectionId: '1', sectionLabel: 'Ringkasan Eksekutif', label: 'Anggaran (Komoditas ↔ Fase · Top-3)', anchorId: 'onfarm-s1-commodity', defaultSeconds: 40, showcaseRows: 3, showcaseLabel: 'Rincian', dualMode: true, dualModeLabels: ['Komoditas', 'Fase Tanam'] },
       { id: 'O7', dashboardId: 'on-farm', sectionId: '2', sectionLabel: 'Eksplorasi Proyek & Aktivitas', label: 'Proyek WBS ↔ Cost Elements (Top-3)', anchorId: 'onfarm-s2-projects', defaultSeconds: 40, showcaseRows: 3, showcaseLabel: 'Detail Proyek WBS', dualMode: true, dualModeLabels: ['Proyek WBS', 'Cost Elements'] },
       { id: 'O8', dashboardId: 'on-farm', sectionId: '2', sectionLabel: 'Eksplorasi Proyek & Aktivitas', label: 'Jurnal Mutasi SAP Global (Top-3)', anchorId: 'onfarm-s2-ledger', defaultSeconds: 40, showcaseRows: 3, showcaseLabel: 'Baris Jurnal Mutasi' },
+    ],
+  },
+  {
+    id: 'kayu',
+    label: 'Produksi Kayu',
+    shortLabel: 'Kayu',
+    route: '/production/kayu',
+    defaultEnabled: true,
+    pilotReady: true,
+    defaultDurationMinutes: 4,
+    accentColor: '#059669',
+    sectionSummary: '6 scene (40 dtk/visual) · KPI, Tren + Rendemen, Kontribusi, Mutu, Peta Capaian, Rincian',
+    filterFields: [
+      { key: 'target', label: 'Pembanding', defaultValue: 'rkap', options: [{ value: 'rkap', label: 'RKAP' }, { value: 'rko', label: 'RKO' }] },
+      { key: 'month', label: 'Periode', defaultValue: 'ALL', options: [{ value: 'ALL', label: 'YTD (Semua Bulan)' }, ...MONTH_OPTIONS.slice(1)] },
+      { key: 'level', label: 'Fokus Kontribusi', defaultValue: 'species', options: [{ value: 'species', label: 'Jenis Kayu' }, { value: 'estate', label: 'Kebun' }] },
+    ],
+    scenes: [
+      { id: 'K1', dashboardId: 'kayu', label: 'KPI Kondisi Produksi Kayu', anchorId: 'kayu-kpi', defaultSeconds: 40 },
+      { id: 'K2', dashboardId: 'kayu', label: 'Tren Produksi & Sorotan Rendemen', anchorId: 'kayu-trend', defaultSeconds: 40 },
+      { id: 'K3', dashboardId: 'kayu', label: 'Kontribusi Produksi (Jenis Kayu ↔ Kebun)', anchorId: 'kayu-contribution', defaultSeconds: 40, dualMode: true, dualModeLabels: ['Jenis Kayu', 'Kebun'] },
+      { id: 'K4', dashboardId: 'kayu', label: 'Distribusi Mutu & Kelas Hasil Tebangan', anchorId: 'kayu-quality', defaultSeconds: 40 },
+      { id: 'K5', dashboardId: 'kayu', label: 'Peta Capaian (Capaian % ↔ Rendemen)', anchorId: 'kayu-matrix', defaultSeconds: 40, dualMode: true, dualModeLabels: ['Capaian (%)', 'Rendemen (m³/phn)'] },
+      { id: 'K6', dashboardId: 'kayu', label: 'Rincian Produksi (Produksi ↔ Mutu)', anchorId: 'kayu-detail', defaultSeconds: 40, dualMode: true, dualModeLabels: ['Produksi', 'Mutu'] },
     ],
   },
   {

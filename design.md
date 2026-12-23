@@ -2174,3 +2174,7 @@ All source management UI components must adhere to the DFARM Design System:
 ## Google Sheets-only dashboard policy (2026-12-07)
 
 This policy supersedes earlier Development source selection and startup hydration guidance. Operational dashboards use the read-only Google Sheets API through Nitro. Retired Development selections in cookies or localStorage are ignored; only Google Sheets is selectable. No local fixture is a fallback on upstream failure. Development upload panels and source switching controls are retired. Existing local snapshots are not deleted. Test fixtures may remain for offline regression tests. Other settings and server credential configuration remain unchanged.
+
+## Kayu production dashboard
+
+Use the Production emerald theme, four KPI cards, area trend and compact rendemen trend inside Sorotan Analisis. Combine the contribution donut and stacked bars in one card with linked category colors and dimension/unit switches. Hasil Tebangan uses a full-height treemap on the left, and selected-class estate distribution with its interactive legend on the right. The independent kebun × jenis achievement matrix precedes the detail table. The footer on original Production Monitoring uses the selected dark-green navigation panel, with Kayu active and Gulpa marked planned. All Kayu visual components live under `app/components/dashboard/newcomodity/`.

@@ -1406,3 +1406,7 @@ When extending Google Sheets integration to subsequent dashboards (Finance, Inve
 ## Google Sheets-only dashboard policy (2026-12-07)
 
 This policy supersedes earlier Development source selection and startup hydration guidance. Operational dashboards use the read-only Google Sheets API through Nitro. Retired Development selections in cookies or localStorage are ignored; only Google Sheets is selectable. No local fixture is a fallback on upstream failure. Development upload panels and source switching controls are retired. Existing local snapshots are not deleted. Test fixtures may remain for offline regression tests. Other settings and server credential configuration remain unchanged.
+
+## Kayu Production Monitoring
+
+The Kayu dashboard at `/production/kayu` is a separate production domain with its own canonical daily records and mapper. It reuses the server-side read-only Sheets authentication and reader. Its API, validation rules, cutoff, and configuration are documented in [the Kayu API contract](docs/api/kayu-api-contract.md). Kayu volume (m³) is never aggregated with mass-based Production records. The Production Monitoring footer links to Kayu, with Gulpa retained as a planned destination.
