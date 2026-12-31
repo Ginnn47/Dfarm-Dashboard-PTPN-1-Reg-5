@@ -4,6 +4,7 @@ export type PresentationDashboardId =
   | 'finance'
   | 'on-farm'
   | 'kayu'
+  | 'gulpa'
   | 'lead-measure'
 
 export interface PresentationScene {
@@ -251,6 +252,40 @@ export const PRESENTATION_DASHBOARDS: PresentationDashboardDefinition[] = [
       { id: 'K4', dashboardId: 'kayu', label: 'Distribusi Mutu & Kelas Hasil Tebangan', anchorId: 'kayu-quality', defaultSeconds: 40 },
       { id: 'K5', dashboardId: 'kayu', label: 'Peta Capaian (Capaian % ↔ Rendemen)', anchorId: 'kayu-matrix', defaultSeconds: 40, dualMode: true, dualModeLabels: ['Capaian (%)', 'Rendemen (m³/phn)'] },
       { id: 'K6', dashboardId: 'kayu', label: 'Rincian Produksi (Produksi ↔ Mutu)', anchorId: 'kayu-detail', defaultSeconds: 40, dualMode: true, dualModeLabels: ['Produksi', 'Mutu'] },
+    ],
+  },
+  {
+    id: 'gulpa',
+    label: 'Produksi Gula Kelapa',
+    shortLabel: 'Gulpa',
+    route: '/production/gulpa',
+    defaultEnabled: true,
+    pilotReady: true,
+    defaultDurationMinutes: 3,
+    accentColor: '#279947',
+    sectionSummary: '4 scene (40 dtk/visual) · Bagi Hasil, Split-Stage Tren & Bento, Detak LHP 2-Lapis, Tabel',
+    filterFields: [
+      {
+        key: 'estate',
+        label: 'Fokus Kebun',
+        defaultValue: 'ALL',
+        options: [
+          { value: 'ALL', label: 'Semua Kebun (Regional 5)' },
+          { value: 'Kalikempit Kalisepanjang Jatirono', label: 'Kalikempit' },
+          { value: 'Kalirejo Kendenglembu', label: 'Kalirejo' },
+          { value: 'Kertowono', label: 'Kertowono' },
+          { value: 'Pasewaran', label: 'Pasewaran' },
+          { value: 'Kalisanen Kotta Blater', label: 'Kalisanen' },
+          { value: 'Sungai Lembu', label: 'Sungai Lembu' },
+          { value: 'Sumber Jambe', label: 'Sumber Jambe' },
+        ],
+      },
+    ],
+    scenes: [
+      { id: 'G1', dashboardId: 'gulpa', label: 'Bagi Hasil Cukai vs Petani & KPI Penderes', anchorId: 'gulpa-hero', defaultSeconds: 40 },
+      { id: 'G2', dashboardId: 'gulpa', label: 'Split-Stage Tren HOK/Cukai & 7 Bento Kebun', anchorId: 'gulpa-cockpit', defaultSeconds: 40 },
+      { id: 'G3', dashboardId: 'gulpa', label: 'Peta Detak LHP (12 Bulan ↔ Detak Harian)', anchorId: 'gulpa-matrix', defaultSeconds: 40, dualMode: true, dualModeLabels: ['Lapisan 1 · 12 Bulan', 'Lapisan 2 · Detak Harian'] },
+      { id: 'G4', dashboardId: 'gulpa', label: 'Tabel Operasional & Bagi Hasil 7 Kebun', anchorId: 'gulpa-detail', defaultSeconds: 40 },
     ],
   },
   {

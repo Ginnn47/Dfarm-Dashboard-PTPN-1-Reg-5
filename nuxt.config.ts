@@ -16,6 +16,8 @@ export default defineNuxtConfig({
       production2026SheetsJson: '',
       kayu2026SpreadsheetId: runtimeEnv.NUXT_GOOGLE_SHEETS_KAYU2026_SPREADSHEET_ID || '',
       kayu2026SheetsJson: runtimeEnv.NUXT_GOOGLE_SHEETS_KAYU2026_SHEETS_JSON || '',
+      gulpa2026SpreadsheetId: runtimeEnv.NUXT_GOOGLE_SHEETS_GULPA2026_SPREADSHEET_ID || '',
+      gulpa2026SheetsJson: runtimeEnv.NUXT_GOOGLE_SHEETS_GULPA2026_SHEETS_JSON || '',
       leadMeasure2026SpreadsheetId: '',
       leadMeasure2026SheetsJson: '',
       leadMeasure2026MasterSheetsJson: '',

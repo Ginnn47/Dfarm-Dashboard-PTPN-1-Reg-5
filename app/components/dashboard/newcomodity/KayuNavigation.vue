@@ -15,11 +15,11 @@ import { Tree04Icon, MilkCoconutIcon, ArrowRight01Icon } from '@hugeicons/core-f
         <span class="min-w-0 flex-1"><span class="block font-bold">Kayu</span><span class="block text-xs text-slate-500">Volume &amp; mutu tebangan</span></span>
         <HugeiconsIcon :icon="ArrowRight01Icon" class="size-5 shrink-0 text-emerald-700 transition-transform group-hover:translate-x-0.5" />
       </NuxtLink>
-      <div aria-disabled="true" class="flex min-w-0 items-center gap-3 rounded-xl bg-white/95 p-4 text-slate-900">
+      <NuxtLink to="/production/gulpa" class="group flex min-w-0 items-center gap-3 rounded-xl bg-white p-4 text-slate-900 shadow-sm transition hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
         <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-700"><HugeiconsIcon :icon="MilkCoconutIcon" :size="28" /></span>
-        <span class="min-w-0 flex-1"><span class="block font-bold">Gulpa</span><span class="block text-xs text-slate-500">Produksi gula &amp; kelapa</span></span>
-        <span class="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">Soon</span>
-      </div>
+        <span class="min-w-0 flex-1"><span class="block font-bold">Gulpa</span><span class="block text-xs text-slate-500">Bagi hasil &amp; detak LHP gula kelapa</span></span>
+        <HugeiconsIcon :icon="ArrowRight01Icon" class="size-5 shrink-0 text-amber-700 transition-transform group-hover:translate-x-0.5" />
+      </NuxtLink>
     </div>
   </section>
 </template>

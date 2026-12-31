@@ -36,7 +36,10 @@ export const productionYearOptions = [
   { value: '2025', label: '2025' },
 ]
 
-export function useProductionDashboard(filters: Ref<ProductionDashboardFilters>) {
+export function useProductionDashboard(
+  filters: Ref<ProductionDashboardFilters>,
+  options: { immediate?: boolean } = {},
+) {
   const { activeSourceId, activeSource, activeMeta, isAvailable, isNotConnected, setActiveSource } = useDataSource()
 
   const sourceError = computed(() => activeSource.value.getError?.() || null)
@@ -53,7 +56,7 @@ export function useProductionDashboard(filters: Ref<ProductionDashboardFilters>)
   }
 
   onMounted(() => {
-    void refreshSource()
+    if (options.immediate !== false) void refreshSource()
   })
 
   // Retrieve raw records from the active source abstraction

@@ -11,6 +11,7 @@ import {
   DEFAULT_LEAD_MEASURE_SHEET_RANGES,
 } from './leadMeasureSourceConfig.ts'
 import { DEFAULT_KAYU_SHEETS } from './kayuSourceConfig.ts'
+import { DEFAULT_GULPA_SHEETS } from './gulpaSourceConfig.ts'
 
 const STORAGE_KEY = 'directory_v1'
 const VALID_MODULES: readonly DataSourceDirectoryModule[] = [
@@ -41,6 +42,8 @@ export interface DirectoryRuntimeGoogleSheetsConfig {
   production2026SheetsJson?: string | unknown[]
   kayu2026SpreadsheetId?: string
   kayu2026SheetsJson?: string | unknown[]
+  gulpa2026SpreadsheetId?: string
+  gulpa2026SheetsJson?: string | unknown[]
   leadMeasure2026SpreadsheetId?: string
   leadMeasure2026SheetsJson?: string | unknown[]
   leadMeasure2026MasterSheetsJson?: string | unknown[]
@@ -166,6 +169,17 @@ export function buildSeededDirectoryEntries(
       dashboardLabel: 'Produksi Kayu',
       dashboardRoute: '/production/kayu',
       notes: 'LHP Kayu Regional 5: 9 jenis kayu, RKAP, RKO, Rekapitulasi, LHP, Rekap Bulanan, dan Mutu (15 tab).',
+    },
+    {
+      id: 'seed-gulpa-2026',
+      name: '2026 - LHP Produksi Gula Kelapa',
+      spreadsheetIdRaw: cfg.gulpa2026SpreadsheetId || e.NUXT_GOOGLE_SHEETS_GULPA2026_SPREADSHEET_ID,
+      sheetsRaw: cfg.gulpa2026SheetsJson || e.NUXT_GOOGLE_SHEETS_GULPA2026_SHEETS_JSON,
+      defaultSheets: DEFAULT_GULPA_SHEETS,
+      module: 'production',
+      dashboardLabel: 'Produksi Gula Kelapa',
+      dashboardRoute: '/production/gulpa',
+      notes: 'LHP Gula Kelapa Regional 5: RKAP 2026, 12 tab Prod Harian Jan–Des (termasuk hidden), dan DES Isi Luas & Populasi (14 tab).',
     },
     {
       id: 'seed-lead-measure-2026',

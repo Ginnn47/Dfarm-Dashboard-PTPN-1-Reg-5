@@ -87,8 +87,8 @@ test('presentation waits for the first KPI and restores its focus after a remoun
   }
 })
 
-test('Presentation Scenes 1: All 6 active dashboards have valid routes, 40s visual pacing, and complete sections', () => {
-  assert.equal(PRESENTATION_DASHBOARDS.length, 6)
+test('Presentation Scenes 1: All 7 active dashboards have valid routes, 40s visual pacing, and complete sections', () => {
+  assert.equal(PRESENTATION_DASHBOARDS.length, 7)
   const leadTrend = getDashboardDefinition('lead-measure').scenes.find(scene => scene.id === 'L1')
   assert.equal(leadTrend?.dualMode, true)
   assert.deepEqual(leadTrend.dualModeLabels, ['Bulanan', 'Harian'])
@@ -98,6 +98,12 @@ test('Presentation Scenes 1: All 6 active dashboards have valid routes, 40s visu
   assert.equal(kayu.defaultDurationMinutes, 4)
   assert.equal(kayu.scenes.length, 6)
   assert.equal(kayu.defaultEnabled, true)
+
+  const gulpa = getDashboardDefinition('gulpa')
+  assert.equal(gulpa.route, '/production/gulpa')
+  assert.equal(gulpa.defaultDurationMinutes, 3)
+  assert.equal(gulpa.scenes.length, 4)
+  assert.equal(gulpa.defaultEnabled, true)
 
   for (const dash of PRESENTATION_DASHBOARDS) {
     assert.ok(dash.scenes.every((s) => s.defaultSeconds === 40), `${dash.id} scenes must default to 40s per visual`)
@@ -184,7 +190,7 @@ test('Presentation Scenes 4: sanitizeSettings guards corrupted storage, clamps d
     autoShowcaseDetails: true,
   })
 
-  assert.equal(sanitized.playlist.length, 6)
+  assert.equal(sanitized.playlist.length, 7)
   assert.equal(sanitized.playlist.some((item) => item.enabled), true, 'At least one dashboard must remain enabled')
   const onFarmItem = sanitized.playlist.find((item) => item.id === 'on-farm')!
   assert.equal(onFarmItem.durationMinutes, 60, 'Duration must clamp to 60 minutes max')
@@ -198,7 +204,7 @@ test('Presentation Scenes 4: sanitizeSettings guards corrupted storage, clamps d
   assert.equal(formatDurationClock(0), '00:00')
 })
 
-test('Presentation P1+P2 Integration: All 5 dashboards wire every scene anchor, bridge, and Top-3 showcase', () => {
+test('Presentation P1+P2 Integration: All 7 dashboards wire every scene anchor, bridge, and Top-3 showcase', () => {
   const headerContent = fs.readFileSync(path.resolve(process.cwd(), 'app/components/layout/AppHeader.vue'), 'utf-8')
   assert.equal(headerContent.includes('SwitchCameraIcon'), true, 'AppHeader must use SwitchCameraIcon')
   assert.equal(headerContent.includes('openSetup'), true, 'AppHeader button must open presentation setup')
@@ -214,12 +220,13 @@ test('Presentation P1+P2 Integration: All 5 dashboards wire every scene anchor, 
   assert.equal(controllerContent.includes('effectScope(true)'), true, 'Controller must run in a detached effectScope')
   assert.equal(controllerContent.includes('boundRouter'), true, 'Controller must use bound router instead of calling useRouter in async callbacks')
 
-  const pageChecks: Array<{ id: 'production' | 'rainfall' | 'finance' | 'on-farm' | 'kayu' | 'lead-measure'; anchorFile: string; bridgeFile: string }> = [
+  const pageChecks: Array<{ id: 'production' | 'rainfall' | 'finance' | 'on-farm' | 'kayu' | 'gulpa' | 'lead-measure'; anchorFile: string; bridgeFile: string }> = [
     { id: 'production', anchorFile: 'app/pages/production/index.vue', bridgeFile: 'app/pages/production/index.vue' },
     { id: 'rainfall', anchorFile: 'app/pages/production/curah-hujan/index.vue', bridgeFile: 'app/pages/production/curah-hujan/index.vue' },
     { id: 'finance', anchorFile: 'app/components/dashboard/finance/FinanceSectionSetting.vue', bridgeFile: 'app/pages/finance/index.vue' },
     { id: 'on-farm', anchorFile: 'app/pages/investment/on-farm/index.vue', bridgeFile: 'app/pages/investment/on-farm/index.vue' },
     { id: 'kayu', anchorFile: 'app/pages/production/kayu/index.vue', bridgeFile: 'app/pages/production/kayu/index.vue' },
+    { id: 'gulpa', anchorFile: 'app/pages/production/gulpa/index.vue', bridgeFile: 'app/pages/production/gulpa/index.vue' },
     { id: 'lead-measure', anchorFile: 'app/pages/production/lead-measure-karet/index.vue', bridgeFile: 'app/pages/production/lead-measure-karet/index.vue' },
   ]
 
@@ -247,11 +254,11 @@ test('Presentation P1+P2 Integration: All 5 dashboards wire every scene anchor, 
     }
   }
 
-  // Default 5-dashboard playlist sums to 28 minutes (4 + 4 + 11 + 5 + 4 at ~40s/visual)
+  // Default 6-dashboard playlist sums to 31 minutes (4 + 4 + 11 + 5 + 4 + 3 at ~40s/visual)
   const defaults = buildDefaultSettings()
   const activeDefaults = defaults.playlist.filter((i) => i.enabled)
-  assert.deepEqual(activeDefaults.map((i) => i.id), ['production', 'rainfall', 'finance', 'on-farm', 'kayu'])
-  assert.equal(activeDefaults.reduce((acc, i) => acc + i.durationMinutes, 0), 28)
+  assert.deepEqual(activeDefaults.map((i) => i.id), ['production', 'rainfall', 'finance', 'on-farm', 'kayu', 'gulpa'])
+  assert.equal(activeDefaults.reduce((acc, i) => acc + i.durationMinutes, 0), 31)
 
   // ProductionByPlantingYearChart Produktivitas render fix regression check
   const plantingYearChart = fs.readFileSync(

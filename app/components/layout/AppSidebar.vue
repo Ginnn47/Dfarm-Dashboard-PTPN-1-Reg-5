@@ -182,9 +182,10 @@ watch(isDesktopCollapsed, (collapsed) => {
     @click="emit('close')"
   />
 
+  <!-- Only mark inert after mount so SSR/pre-hydration desktop links stay clickable -->
   <aside
     id="app-navigation"
-    :inert="!isDesktop && !mobileOpen"
+    :inert="mounted && !isDesktop && !mobileOpen"
     class="fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/90 bg-white transition-all duration-200 lg:z-30"
     :class="[
       sidebarClasses,

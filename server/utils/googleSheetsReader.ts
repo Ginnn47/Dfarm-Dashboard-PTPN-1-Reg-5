@@ -51,7 +51,18 @@ function hasInsufficientSheetsScope(body: string): boolean {
   }
 }
 
-function errorForStatus(status: number, insufficientScope = false): ProductionApiError {
+function isOfficeDocumentError(body: string): boolean {
+  return /must not be an office file/i.test(body)
+}
+
+function errorForStatus(status: number, insufficientScope = false, officeDocument = false): ProductionApiError {
+  if (status === 400 && officeDocument) {
+    return new ProductionApiError(
+      'UPSTREAM_RESPONSE_INVALID',
+      'File di Google Drive masih berformat Microsoft Excel (.xlsx). Buka file lalu pilih File → Simpan sebagai Google Spreadsheet, kemudian gunakan ID dokumen Google Sheets yang baru.',
+      { statusCode: 502 },
+    )
+  }
   if (status === 403 && insufficientScope) {
     return new ProductionApiError(
       'SOURCE_AUTH_FAILED',
@@ -252,7 +263,7 @@ export class GoogleSheetsReader {
           })
           if (!response.ok) {
             const rawErr = await response.text().catch(() => '')
-            throw errorForStatus(response.status, hasInsufficientSheetsScope(rawErr))
+            throw errorForStatus(response.status, hasInsufficientSheetsScope(rawErr), isOfficeDocumentError(rawErr))
           }
           return readJsonResponse(response)
         })(),

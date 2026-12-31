@@ -28,6 +28,7 @@ test('DataSourceDirectory: builds seeded entries from runtime config without lea
     production2026SpreadsheetId: '14GpZt1aja6McJbrBCkUhFmE5DiXidSmCB-PQZaIQAsw',
     production2026SheetsJson: JSON.stringify([{ sheetName: 'Prod Per TT Karet', range: 'A1:CW530' }]),
     kayu2026SpreadsheetId: '1KayuTestSpreadsheetId1234567890',
+    gulpa2026SpreadsheetId: '1GulpaTestSpreadsheetId123456789',
     leadMeasure2026SpreadsheetId: '1RCWByYt9WG8e8H7V4jgAQrx15klQOkXCTMjSZtIu6lM',
   }, {})
 
@@ -39,6 +40,15 @@ test('DataSourceDirectory: builds seeded entries from runtime config without lea
   assert.equal(kayu.dashboardLabel, 'Produksi Kayu')
   assert.equal(kayu.sampleRange, 'Sengon!A1:HM367')
   assert.equal(kayu.url, 'https://docs.google.com/spreadsheets/d/1KayuTestSpreadsheetId1234567890/edit')
+
+  const gulpa = entries.find((entry) => entry.id === 'seed-gulpa-2026')
+  assert.ok(gulpa, 'Gulpa seed entry must exist')
+  assert.equal(gulpa.status, 'configured')
+  assert.equal(gulpa.sheetCount, 14)
+  assert.equal(gulpa.dashboardRoute, '/production/gulpa')
+  assert.equal(gulpa.dashboardLabel, 'Produksi Gula Kelapa')
+  assert.equal(gulpa.sampleRange, 'RKAP 2026!A1:P32')
+  assert.equal(gulpa.url, 'https://docs.google.com/spreadsheets/d/1GulpaTestSpreadsheetId123456789/edit')
 
   const leadMeasure = entries.find((entry) => entry.id === 'seed-lead-measure-2026')
   assert.ok(leadMeasure, 'Lead Measure seed entry must exist')

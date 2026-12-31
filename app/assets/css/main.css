@@ -115,27 +115,31 @@
 }
 
 /* Expand single-chart scenes to fill 16:9 TV viewport cleanly with crisp native ECharts resize */
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) :not([data-presentation-mini-chart]):has(> x-vue-echarts),
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) :not([data-presentation-mini-chart]):has(> .echarts) {
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]):not([data-presentation-scene="gulpa-cockpit"]) :not([data-presentation-mini-chart]):has(> x-vue-echarts),
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]):not([data-presentation-scene="gulpa-cockpit"]) :not([data-presentation-mini-chart]):has(> .echarts) {
   height: clamp(500px, 72vh, 780px) !important;
   min-height: clamp(500px, 72vh, 780px) !important;
 }
 
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) x-vue-echarts,
-.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]) .echarts {
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]):not([data-presentation-scene="gulpa-cockpit"]) x-vue-echarts,
+.presentation-stage-active [data-presentation-scene][data-presentation-focused="true"][data-presentation-stage="chart"]:not([data-presentation-scene^="fin-"]):not([data-presentation-scene="kayu-trend"]):not([data-presentation-scene="gulpa-cockpit"]) .echarts {
   height: 100% !important;
   min-height: clamp(500px, 72vh, 780px) !important;
 }
 
-/* Keep Kayu Trend + Sorotan Rendemen balanced above the floating TV toolbar */
+/* Keep Kayu Trend + Sorotan Rendemen and Gulpa Split-Stage Cockpit balanced above the floating TV toolbar */
 .presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> x-vue-echarts),
-.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> .echarts) {
+.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> .echarts),
+.presentation-stage-active [data-presentation-scene="gulpa-cockpit"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> x-vue-echarts),
+.presentation-stage-active [data-presentation-scene="gulpa-cockpit"][data-presentation-focused="true"] :not([data-presentation-mini-chart]):has(> .echarts) {
   height: clamp(420px, 56vh, 560px) !important;
   min-height: clamp(420px, 56vh, 560px) !important;
 }
 
 .presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > x-vue-echarts,
-.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > .echarts {
+.presentation-stage-active [data-presentation-scene="kayu-trend"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > .echarts,
+.presentation-stage-active [data-presentation-scene="gulpa-cockpit"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > x-vue-echarts,
+.presentation-stage-active [data-presentation-scene="gulpa-cockpit"][data-presentation-focused="true"] :not([data-presentation-mini-chart]) > .echarts {
   height: 100% !important;
   min-height: clamp(420px, 56vh, 560px) !important;
 }

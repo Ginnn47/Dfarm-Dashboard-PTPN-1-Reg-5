@@ -94,6 +94,7 @@ const MODULE_META: Record<DataSourceDirectoryModule, { label: string; badgeClass
 const DASHBOARD_PRESETS = [
   { label: 'Produksi Panen (/production)', route: '/production', text: 'Produksi Panen', module: 'production' as DataSourceDirectoryModule },
   { label: 'Produksi Kayu (/production/kayu)', route: '/production/kayu', text: 'Produksi Kayu', module: 'production' as DataSourceDirectoryModule },
+  { label: 'Produksi Gula Kelapa (/production/gulpa)', route: '/production/gulpa', text: 'Produksi Gula Kelapa', module: 'production' as DataSourceDirectoryModule },
   { label: 'Lead Measure Karet (/production/lead-measure-karet)', route: '/production/lead-measure-karet', text: 'Lead Measure Karet', module: 'production' as DataSourceDirectoryModule },
   { label: 'Curah Hujan (/production/curah-hujan)', route: '/production/curah-hujan', text: 'Curah Hujan', module: 'production' as DataSourceDirectoryModule },
   { label: 'Keuangan & Laba Rugi (/finance)', route: '/finance', text: 'Keuangan & Laba Rugi', module: 'finance' as DataSourceDirectoryModule },

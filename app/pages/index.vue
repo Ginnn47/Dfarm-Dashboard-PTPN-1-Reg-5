@@ -45,6 +45,7 @@ function prefersReducedMotion(): boolean {
 function goToGallery() {
   if (isTransitioning.value) return
   currentMode.value = 'gallery'
+  loadGalleryPreviewData()
   if (typeof window !== 'undefined') {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -125,10 +126,11 @@ const prodFilters = ref<ProductionDashboardFilters>({
 })
 
 const {
+  refreshSource: refreshProdSource,
   metrics: prodMetrics,
   monthlyData: prodMonthlyData,
   rkapDifferencePercent: prodRkapDifference,
-} = useProductionDashboard(prodFilters)
+} = useProductionDashboard(prodFilters, { immediate: false })
 
 const prodMaxVal = computed(() => {
   if (!prodMonthlyData.value || prodMonthlyData.value.length === 0) return 1
@@ -189,9 +191,16 @@ const onFarmRkapPoints = computed(() => {
     .join(' ')
 })
 
-onMounted(() => {
+// Defer remote Google Sheets preview fetches until the user opens Gallery mode
+let hasLoadedGalleryData = false
+function loadGalleryPreviewData() {
+  if (hasLoadedGalleryData) return
+  hasLoadedGalleryData = true
+  void refreshProdSource()
   void onFarmStore.loadRemoteOnFarmData().catch(() => {})
+}
 
+onMounted(() => {
   // Initial Hero title group animation (single unit fade & rise ~14px)
   if (currentMode.value === 'hero' && !hasHeroAnimated.value && heroTitleGroupRef.value) {
     hasHeroAnimated.value = true
@@ -373,10 +382,10 @@ const heroFeatures = [
             </div>
           </div>
 
-          <!-- Banner Right: Pure Landscape Visual (bg2.png) without distracting stacked cards -->
+          <!-- Banner Right: Pure Landscape Visual (bg2.webp) without distracting stacked cards -->
           <div
             class="lg:w-[44%] min-h-[200px] lg:min-h-full rounded-b-2xl lg:rounded-b-none lg:rounded-r-2xl relative"
-            style="background-image: url('/images/bg2.png'); background-size: cover; background-position: center;"
+            style="background-image: url('/images/bg2.webp'); background-size: cover; background-position: center;"
             role="img"
             aria-label="Pemandangan kebun sawit dan teh DFARM"
           />
@@ -716,7 +725,7 @@ const heroFeatures = [
 
 .hero-container {
   background-color: #ffffff;
-  background-image: url('/images/bg1.png');
+  background-image: url('/images/bg1.webp');
   background-size: cover;
   background-position: center bottom;
   background-repeat: no-repeat;
